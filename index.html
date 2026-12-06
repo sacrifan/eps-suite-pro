@@ -128,7 +128,6 @@
       ]
     };
 
-    // Manifeste PWA léger
     (() => {
       try {
         const iconUrl = 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0f172a"/><circle cx="256" cy="210" r="88" fill="none" stroke="#38bdf8" stroke-width="24"/><path d="M256 155v55l38 22" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><text x="256" y="395" font-family="sans-serif" font-weight="900" font-size="88" fill="#fff" text-anchor="middle">EPS PRO</text></svg>`);
@@ -249,6 +248,7 @@
       clsTab: 'grades', clsSortBy: 'lastName', clsCompact: false, activeFolderId: null,
       selectedStudentModal: null, evalGraderModal: null, importEvalModal: false, addDispModal: false,
       addCustomColModal: false, customIconPicker: null, excelImportPreview: null,
+      copyColModal: null,
       evalFolderNav: null, editingEvalId: null, previewEvalId: null, moveEvalTarget: null,
       atpTab: 'ranking', atpQuickClassId: '', atpRefModal: false, atpRefId: '', atpWinnerId: '', atpLoserId: '', atpTargetHints: null,
       atpSetupModal: null, atpEditScorePlayerId: null,
@@ -609,10 +609,11 @@
         <main class="p-2 sm:p-3 w-full space-y-2">
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
             <div class="lg:col-span-5 bg-white rounded-xl p-2 shadow-sm border flex items-center gap-1.5">
-              <select onchange="state.activeClassId=this.value;ui.activeFolderId=null;saveState();render()" class="flex-1 min-w-[130px] bg-slate-100 font-extrabold text-xs sm:text-sm rounded-lg px-2.5 py-1.5 border">${state.classes.map(c => `<option value="${c.id}" ${c.id === cls.id ? 'selected' : ''}>${esc(c.name)} (${c.students.length} él.)</option>`).join('')}</select>
+              <select onchange="state.activeClassId=this.value;ui.activeFolderId=null;saveState();render()" class="flex-1 min-w-[115px] bg-slate-100 font-extrabold text-xs sm:text-sm rounded-lg px-2.5 py-1.5 border">${state.classes.map(c => `<option value="${c.id}" ${c.id === cls.id ? 'selected' : ''}>${esc(c.name)} (${c.students.length} él.)</option>`).join('')}</select>
               <label class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold cursor-pointer shrink-0">📥 Excel<input type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileUpload(event)" class="hidden" /></label>
               <button onclick="createClass()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">+ Classe</button>
-              <button onclick="renameClass()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold shrink-0">✎</button>
+              <button onclick="renameClass()" title="Renommer la classe" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold shrink-0">✎</button>
+              <button onclick="deleteClass('${cls.id}')" title="Supprimer cette classe" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-black shrink-0">✕</button>
             </div>
             <div class="lg:col-span-4 flex items-center gap-1 overflow-x-auto no-scrollbar">
               ${cls.folders.map((f, fIdx) => `
@@ -633,7 +634,7 @@
           </div>`;
 
       if (ui.clsTab === 'grades' && folder) {
-        const defaultColPx = compact ? 92 : 120, defaultNamePx = compact ? 140 : 172;
+        const defaultColPx = compact ? 102 : 128, defaultNamePx = compact ? 140 : 172;
         const namePx = getFolderColWidth(folder, '__name__', defaultNamePx), pad = compact ? 'py-1 px-1.5' : 'py-1.5 px-2';
         let lastGrpKey = undefined;
         html += `
@@ -661,8 +662,12 @@
                     const subLbl = isEval ? `Grille /${col.max}` : (isCustom ? 'Libre' : `/${col.max} · c.${col.coef}`);
                     const wPx = getFolderColWidth(folder, col.id, defaultColPx);
                     return `<th data-col-key="${col.id}" data-drag-kind="grade" onmousedown="colManager.startDrag(event,'grade','${col.id}','${esc(col.title)}')" ontouchstart="colManager.startDrag(event,'grade','${col.id}','${esc(col.title)}')" style="width:${wPx}px;min-width:${wPx}px;max-width:${wPx}px;" class="sticky-head py-1.5 px-2 text-center font-bold border-r border-slate-200 relative cursor-grab active:cursor-grabbing ${headBg}">
-                      <div class="flex items-center justify-between gap-1 pr-1.5"><span class="truncate font-extrabold text-[11px]" title="${esc(col.title)}">${esc(col.title)}</span><button type="button" onclick="deleteFolderColumn('${col.id}')" class="w-4 h-4 rounded hover:bg-red-100 text-[10px] text-slate-500 hover:text-red-600 font-black shrink-0 flex items-center justify-center">✕</button></div>
-                      <div class="text-[9px] text-slate-500 truncate pr-1.5">${subLbl}</div>
+                      <div class="flex items-center justify-between gap-0.5 pr-1.5">
+                        <span class="truncate font-extrabold text-[11px] flex-1 text-left" title="${esc(col.title)}">${esc(col.title)}</span>
+                        <button type="button" onclick="openCopyColumnModal('${col.id}')" title="Copier / Dupliquer cette colonne" class="w-4 h-4 rounded hover:bg-blue-100 text-[10px] text-slate-600 hover:text-blue-700 shrink-0 flex items-center justify-center">📋</button>
+                        <button type="button" onclick="deleteFolderColumn('${col.id}')" title="Supprimer la colonne" class="w-4 h-4 rounded hover:bg-red-100 text-[10px] text-slate-500 hover:text-red-600 font-black shrink-0 flex items-center justify-center">✕</button>
+                      </div>
+                      <div class="text-[9px] text-slate-500 truncate pr-1.5 text-left">${subLbl}</div>
                       <span onmousedown="colManager.startResize(event,'${col.id}',${defaultColPx})" ontouchstart="colManager.startResize(event,'${col.id}',${defaultColPx})" class="col-resize-handle"></span>
                     </th>`;
                   }).join('')}
@@ -818,6 +823,42 @@
       }
 
       html += `</main>`;
+
+      if (ui.copyColModal && folder) {
+        const srcCol = folder.columns.find(c => c.id === ui.copyColModal.colId);
+        if (srcCol) {
+          const typeLabel = srcCol.type === 'eval' ? `Grille critériée (/${srcCol.max})` : (srcCol.type === 'custom' ? 'Colonne libre' : `Note /${srcCol.max} · coef ${srcCol.coef}`);
+          html += renderModalShell({
+            title: '📋 Copier / Dupliquer la colonne',
+            subtitle: `${esc(srcCol.title)} — ${typeLabel}`,
+            onClose: 'ui.copyColModal=null;render()',
+            bodyHTML: `
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="font-extrabold text-slate-600 block mb-1">Titre de la copie</label>
+                  <input type="text" id="copy-col-title" value="${esc(srcCol.title)}" class="w-full p-2.5 rounded-xl border bg-slate-50 font-extrabold text-sm" />
+                </div>
+                <div>
+                  <label class="font-extrabold text-slate-600 block mb-1">Destination (trimestre / dossier)</label>
+                  <select id="copy-col-target-folder" class="w-full p-2.5 rounded-xl border bg-slate-50 font-extrabold text-xs">
+                    ${cls.folders.map(f => `<option value="${f.id}" ${f.id === folder.id ? 'selected' : ''}>${esc(f.name)}${f.id === folder.id ? ' (Dossier actuel — dupliquer)' : ''}</option>`).join('')}
+                  </select>
+                </div>
+                <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <input type="checkbox" id="copy-col-include-values" class="w-4 h-4 rounded accent-blue-600" />
+                  <div>
+                    <div class="font-extrabold text-slate-800">Conserver les notes / valeurs saisies</div>
+                    <div class="text-[11px] text-slate-500">Décoché = crée une colonne vierge prête à remplir</div>
+                  </div>
+                </label>
+              </div>
+              <div class="flex gap-2 pt-1">
+                <button type="button" onclick="ui.copyColModal=null;render()" class="px-4 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Annuler</button>
+                <button type="button" onclick="confirmCopyColumn()" class="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow">📋 Copier la colonne</button>
+              </div>`
+          });
+        }
+      }
 
       if (ui.addCustomColModal && folder) {
         html += renderModalShell({ title: '➕ Nouvelle colonne libre', onClose: 'ui.addCustomColModal=false;render()', bodyHTML: `<p class="text-xs text-slate-600">Saisis librement dans chaque cellule des <strong>icônes</strong> (😀), du <strong>texte</strong> ou des <strong>chiffres</strong>.</p><input type="text" id="custom-col-title" placeholder="Titre (ex: Rôle, Tenue, Comportement...)" class="w-full p-2.5 rounded-xl border bg-slate-50 font-bold text-sm" /><button onclick="confirmAddCustomColumn()" class="w-full py-3 rounded-xl bg-sky-600 text-white font-black text-sm">Créer la colonne libre</button>` });
@@ -1274,6 +1315,24 @@
       const c = getActiveClass(), n = c ? prompt('Nouveau nom :', c.name) : null;
       if (n?.trim()) { c.name = n.trim(); state.atpTournaments.forEach(a => { if (a.classId === c.id) a.name = 'Circuit ATP - ' + c.name; }); saveState(); render(); }
     }
+    function deleteClass(cId) {
+      const cls = state.classes.find(c => c.id === cId);
+      if (!cls) return;
+      const msg = `Supprimer définitivement la classe "${cls.name}" (${cls.students.length} élève(s), notes, appels, groupes et dispenses) ?`;
+      if (!confirm(msg)) return;
+      createInternalSnapshot(`Avant suppression classe ${cls.name}`, true);
+      state.classes = state.classes.filter(c => c.id !== cId);
+      state.agendaEvents.forEach(ev => { if (ev.classId === cId) ev.classId = ''; });
+      state.atpTournaments.forEach(atp => { if (atp.classId === cId) atp.classId = null; });
+      if (state.activeClassId === cId) {
+        state.activeClassId = state.classes[0]?.id || '';
+        ui.activeFolderId = state.classes[0]?.folders?.[0]?.id || null;
+      }
+      ui.selectedStudentModal = null;
+      ui.evalGraderModal = null;
+      ui.copyColModal = null;
+      saveState(); render();
+    }
     function createClassFolder() {
       const c = getActiveClass(), n = prompt('Nom du dossier (ex: Cycle Basket, Natation...) :');
       if (c && n?.trim()) { const f = makeTrimesterFolder(n.trim(), '#2563eb'); c.folders.push(f); ui.activeFolderId = f.id; saveState(); render(); }
@@ -1290,6 +1349,48 @@
       const f = getActiveFolder(getActiveClass()), t = f ? prompt('Titre de la note (ex: Course 3x500m) :') : null;
       if (!t?.trim()) return;
       f.columns.push({ id: 'col_' + uid(), title: t.trim(), max: Number(prompt('Note sur combien ?', '20')) || 20, coef: Number(prompt('Coefficient ?', '1')) || 1, type: 'grade', values: {} });
+      saveState(); render();
+    }
+    function openCopyColumnModal(colId) {
+      const folder = getActiveFolder(getActiveClass());
+      if (!folder?.columns.some(c => c.id === colId)) return;
+      ui.copyColModal = { colId };
+      render();
+    }
+    function confirmCopyColumn() {
+      const cls = getActiveClass(), srcFolder = getActiveFolder(cls);
+      if (!cls || !srcFolder || !ui.copyColModal) return;
+      const srcCol = srcFolder.columns.find(c => c.id === ui.copyColModal.colId);
+      if (!srcCol) { ui.copyColModal = null; return render(); }
+
+      const targetFolderId = $('copy-col-target-folder')?.value || srcFolder.id;
+      const targetFolder = cls.folders.find(f => f.id === targetFolderId) || srcFolder;
+      const includeValues = Boolean($('copy-col-include-values')?.checked);
+      const rawTitle = ($('copy-col-title')?.value || '').trim();
+      const sameFolder = targetFolder.id === srcFolder.id;
+      const finalTitle = rawTitle
+        ? (sameFolder && rawTitle === srcCol.title ? `${rawTitle} (copie)` : rawTitle)
+        : (sameFolder ? `${srcCol.title} (copie)` : srcCol.title);
+
+      const newColId = 'col_' + uid();
+      const clonedCol = {
+        ...JSON.parse(JSON.stringify(srcCol)),
+        id: newColId,
+        title: finalTitle,
+        values: includeValues ? JSON.parse(JSON.stringify(srcCol.values || {})) : {}
+      };
+      if (srcCol.type === 'eval') {
+        clonedCol.evalLevels = includeValues ? JSON.parse(JSON.stringify(srcCol.evalLevels || {})) : {};
+      }
+
+      targetFolder.columns.push(clonedCol);
+      if (srcFolder.colWidths?.[srcCol.id]) {
+        targetFolder.colWidths = targetFolder.colWidths || {};
+        targetFolder.colWidths[newColId] = srcFolder.colWidths[srcCol.id];
+      }
+
+      ui.copyColModal = null;
+      ui.activeFolderId = targetFolder.id;
       saveState(); render();
     }
     function confirmAddCustomColumn() {
@@ -1519,73 +1620,66 @@
     }
     function onClickRubricCell(catId, lvl) {
       const c = getActiveClass(), col = getActiveFolder(c)?.columns.find(x => x.id === ui.evalGraderModal?.colId), ev = col ? state.evaluations.find(e => e.id === col.evalId) : null;
-      if (!col || !ev) return;
+      if (!c || !col || !ev) return;
       col.evalLevels = col.evalLevels || {}; ev.studentLevels = ev.studentLevels || {};
-      const applyToStudent = (sId, clear) => {
-        col.evalLevels[sId] = col.evalLevels[sId] || {};
-        clear ? delete col.evalLevels[sId][catId] : (col.evalLevels[sId][catId] = lvl);
-        ev.studentLevels[sId] = { ...col.evalLevels[sId] };
-        const sc = computeEvalScore(ev, col.evalLevels[sId]);
-        col.values[sId] = sc !== null ? sc : '';
+      const applyTo = (sId) => {
+        col.evalLevels[sId] = col.evalLevels[sId] || {}; ev.studentLevels[sId] = ev.studentLevels[sId] || {};
+        col.evalLevels[sId][catId] = ev.studentLevels[sId][catId] = lvl;
+        const sc = computeEvalScore(ev, col.evalLevels[sId]); if (sc !== null) col.values[sId] = sc;
       };
       if (ui.evalGraderModal.targetMode === 'group') {
-        const gcfg = getActiveGroupConfig(c), members = c.students.filter(s => gcfg.assignments[s.id] === ui.evalGraderModal.groupId);
-        const allSame = members.every(m => (col.evalLevels[m.id]?.[catId] || 0) === lvl);
-        members.forEach(m => applyToStudent(m.id, allSame));
-      } else {
-        const sId = ui.evalGraderModal.studentId;
-        applyToStudent(sId, col.evalLevels[sId]?.[catId] === lvl);
-      }
+        const gcfg = getActiveGroupConfig(c);
+        c.students.filter(s => gcfg?.assignments?.[s.id] === ui.evalGraderModal.groupId).forEach(m => applyTo(m.id));
+      } else applyTo(ui.evalGraderModal.studentId);
       saveState(); render();
     }
-    function navEvalTarget(d) {
-      const c = getActiveClass();
+    function navEvalTarget(dir) {
+      const c = getActiveClass(); if (!c || !ui.evalGraderModal) return;
       if (ui.evalGraderModal.targetMode === 'group') {
         const gcfg = getActiveGroupConfig(c); if (!gcfg?.groups.length) return;
         const i = gcfg.groups.findIndex(g => g.id === ui.evalGraderModal.groupId);
-        ui.evalGraderModal.groupId = gcfg.groups[(Math.max(0, i) + d + gcfg.groups.length) % gcfg.groups.length].id;
+        ui.evalGraderModal.groupId = gcfg.groups[(i + dir + gcfg.groups.length) % gcfg.groups.length].id;
       } else {
-        const list = getSortedStudents(c), i = list.findIndex(s => s.id === ui.evalGraderModal.studentId);
-        if (i !== -1) ui.evalGraderModal.studentId = list[(i + d + list.length) % list.length].id;
+        const sts = getSortedStudents(c); if (!sts.length) return;
+        const i = sts.findIndex(s => s.id === ui.evalGraderModal.studentId);
+        ui.evalGraderModal.studentId = sts[(i + dir + sts.length) % sts.length].id;
       }
       render();
     }
 
     // ATP
-    const defaultAtpConfig = () => ({ winDiff: { 1: 10, 2: 12, 3: 15, 4: 18, 5: 22, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 5 });
-
+    function createAtpTournament() {
+      const n = prompt('Nom du circuit ATP :', 'Circuit ATP EPS'); if (!n?.trim()) return;
+      const t = { id: 'atp_' + uid(), name: n.trim(), classId: null, config: { winDiff: { 1: 10, 2: 14, 3: 18, 4: 22, 5: 26, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 5 }, players: [], matches: [] };
+      state.atpTournaments.push(t); state.activeAtpId = t.id; saveState(); render();
+    }
     function launchAtpFromClass(cId) {
-      const c = state.classes.find(x => x.id === cId) || state.classes[0];
-      if (!c || !c.students.length) return alert('Cette classe ne contient aucun élève.');
-      const existing = state.atpTournaments.find(a => a.classId === c.id);
-      const existingOrder = existing ? [...existing.players].sort((a, b) => b.points - a.points) : [];
-      const items = c.students.map(s => {
-        const prevIdx = existingOrder.findIndex(p => p.studentId === s.id);
-        return { studentId: s.id, firstName: (s.firstName || s.lastName || '').trim(), orderHint: prevIdx !== -1 ? prevIdx : 9999 };
-      });
-      if (existing) items.sort((a, b) => a.orderHint - b.orderHint || a.firstName.localeCompare(b.firstName, 'fr'));
-      ui.atpSetupModal = { mode: 'launch', classId: c.id, atpId: existing ? existing.id : null, items };
+      const cls = state.classes.find(c => c.id === cId) || state.classes[0]; if (!cls || !cls.students.length) return alert('Ajoute des élèves à la classe avant de lancer le tournoi ATP.');
+      const ordered = getSortedStudents(cls);
+      ui.atpSetupModal = { mode: 'launch', classId: cls.id, atpId: null, items: ordered.map(st => ({ studentId: st.id, firstName: extractFirstNameOnly(null, st.id, cls.id), lastName: st.lastName })) };
       render();
     }
     function openAtpSetupForExisting(atpId) {
-      const atp = state.atpTournaments.find(a => a.id === atpId);
-      if (!atp || !atp.players.length) return alert('Ajoute d’abord des joueurs.');
+      const atp = state.atpTournaments.find(t => t.id === atpId); if (!atp || !atp.players.length) return;
       sortAtpPlayers(atp);
-      ui.atpSetupModal = { mode: 'reorder', classId: atp.classId || null, atpId: atp.id, items: atp.players.map(p => ({ playerId: p.id, studentId: p.studentId || null, firstName: getAtpPlayerDisplayName(atp, p) })) };
+      ui.atpSetupModal = { mode: 'existing', classId: atp.classId || null, atpId: atp.id, items: atp.players.map(p => ({ playerId: p.id, studentId: p.studentId || null, firstName: getAtpPlayerDisplayName(atp, p), lastName: '' })) };
       render();
     }
-    function sortAtpSetupItems(criteria, param = '') {
+    function sortAtpSetupItems(criterion, gradeKey = '') {
       const setup = ui.atpSetupModal; if (!setup) return;
-      if (criteria === 'alpha') setup.items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
-      else if (criteria === 'reverse') setup.items.reverse();
-      else if (criteria === 'grade' && setup.classId && param) {
-        const [fId, colId] = param.split('::');
-        const col = state.classes.find(c => c.id === setup.classId)?.folders.find(f => f.id === fId)?.columns.find(c => c.id === colId);
+      if (criterion === 'alpha') {
+        setup.items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
+      } else if (criterion === 'reverse') {
+        setup.items.reverse();
+      } else if (criterion === 'grade' && gradeKey && setup.classId) {
+        const [fId, colId] = gradeKey.split('::');
+        const cls = state.classes.find(c => c.id === setup.classId);
+        const col = cls?.folders.find(f => f.id === fId)?.columns.find(c => c.id === colId);
         if (col) {
           setup.items.sort((a, b) => {
-            const va = col.values[a.studentId] !== undefined && col.values[a.studentId] !== '' ? Number(col.values[a.studentId]) : -1;
-            const vb = col.values[b.studentId] !== undefined && col.values[b.studentId] !== '' ? Number(col.values[b.studentId]) : -1;
-            return vb - va || a.firstName.localeCompare(b.firstName, 'fr');
+            const vA = (a.studentId && col.values[a.studentId] !== '' && col.values[a.studentId] !== undefined) ? Number(col.values[a.studentId]) : -1;
+            const vB = (b.studentId && col.values[b.studentId] !== '' && col.values[b.studentId] !== undefined) ? Number(col.values[b.studentId]) : -1;
+            return vB - vA || a.firstName.localeCompare(b.firstName, 'fr');
           });
         }
       }
@@ -1594,632 +1688,450 @@
     function confirmAtpSetup() {
       const setup = ui.atpSetupModal; if (!setup) return;
       const total = setup.items.length;
-      if (setup.mode === 'launch' && setup.classId) {
-        const c = state.classes.find(x => x.id === setup.classId);
-        if (!c) { ui.atpSetupModal = null; return render(); }
-        let atp = setup.atpId ? state.atpTournaments.find(a => a.id === setup.atpId) : null;
-        if (!atp) {
-          atp = { id: 'atp_' + uid(), classId: c.id, name: 'Circuit ATP - ' + c.name, config: defaultAtpConfig(), players: [], matches: [] };
-          state.atpTournaments.push(atp);
-        }
-        const prevMap = new Map(atp.players.map(p => [p.studentId, p]));
+      if (setup.mode === 'launch') {
+        const cls = state.classes.find(c => c.id === setup.classId); if (!cls) { ui.atpSetupModal = null; return render(); }
+        let atp = state.atpTournaments.find(t => t.classId === cls.id);
+        if (!atp) { atp = { id: 'atp_' + uid(), name: 'Circuit ATP - ' + cls.name, classId: cls.id, config: { winDiff: { 1: 10, 2: 14, 3: 18, 4: 22, 5: 26, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 5 }, players: [], matches: [] }; state.atpTournaments.push(atp); }
+        const oldMap = {}; atp.players.forEach(p => { if (p.studentId) oldMap[p.studentId] = p; });
         atp.players = setup.items.map((it, idx) => {
-          const pts = computeAtpInitialPoints(idx, total), prev = prevMap.get(it.studentId);
-          return { id: prev?.id || ('ap_' + uid()), studentId: it.studentId, firstName: it.firstName, name: it.firstName, points: pts, wins: prev?.wins || 0, losses: prev?.losses || 0, refs: prev?.refs || 0, prevRank: idx + 1 };
+          const prev = oldMap[it.studentId], initPts = computeAtpInitialPoints(idx, total);
+          return prev ? { ...prev, name: it.firstName, firstName: it.firstName, points: initPts, prevRank: idx + 1 } : { id: 'ap_' + uid(), studentId: it.studentId, name: it.firstName, firstName: it.firstName, points: initPts, wins: 0, losses: 0, refs: 0, prevRank: idx + 1 };
         });
         state.activeAtpId = atp.id;
-      } else if (setup.mode === 'reorder' && setup.atpId) {
-        const atp = state.atpTournaments.find(a => a.id === setup.atpId);
-        if (atp) {
-          const byId = new Map(atp.players.map(p => [p.id, p]));
-          atp.players = setup.items.map((it, idx) => {
-            const p = byId.get(it.playerId);
-            if (!p) return null;
-            p.firstName = p.name = it.firstName; p.points = computeAtpInitialPoints(idx, total); p.prevRank = idx + 1;
-            return p;
-          }).filter(Boolean);
-        }
+      } else if (setup.mode === 'existing') {
+        const atp = state.atpTournaments.find(t => t.id === setup.atpId); if (!atp) { ui.atpSetupModal = null; return render(); }
+        const map = {}; atp.players.forEach(p => { map[p.id] = p; });
+        atp.players = setup.items.map((it, idx) => {
+          const p = map[it.playerId]; if (!p) return null;
+          p.firstName = p.name = it.firstName; p.points = computeAtpInitialPoints(idx, total); p.prevRank = idx + 1;
+          return p;
+        }).filter(Boolean);
       }
       ui.atpSetupModal = null; ui.atpTab = 'ranking'; saveState(); render();
     }
     function saveAtpManualScore(playerId) {
-      const atp = getActiveAtp(); if (!atp) return;
-      const p = atp.players.find(x => x.id === playerId);
-      if (p) {
-        sortAtpPlayers(atp);
-        atp.players.forEach((pl, i) => pl.prevRank = i + 1);
-        p.points = Math.max(0, Math.round(Number($('atp-manual-score-input')?.value) || 0));
-        sortAtpPlayers(atp);
-      }
+      const atp = getActiveAtp(), p = atp?.players.find(x => x.id === playerId);
+      if (!atp || !p) return;
+      sortAtpPlayers(atp);
+      atp.players.forEach((pl, i) => pl.prevRank = i + 1);
+      const val = Number($('atp-manual-score-input')?.value);
+      if (!isNaN(val)) p.points = Math.max(0, Math.round(val));
       ui.atpEditScorePlayerId = null; saveState(); render();
     }
-    function createAtpTournament() {
-      const n = prompt('Nom du circuit ATP :', 'Circuit ATP EPS');
-      if (n?.trim()) { const a = { id: 'atp_' + uid(), classId: null, name: n.trim(), config: defaultAtpConfig(), players: [], matches: [] }; state.atpTournaments.push(a); state.activeAtpId = a.id; saveState(); render(); }
-    }
-    function importClassToAtp() {
-      const a = getActiveAtp(); if (!a || !state.classes.length) return;
-      const c = state.classes.length === 1 ? state.classes[0] : state.classes[Math.max(0, Number(prompt('Numéro de classe :\n' + state.classes.map((x, i) => `${i + 1}. ${x.name}`).join('\n'), '1')) - 1)];
-      if (c) { a.classId = c.id; launchAtpFromClass(c.id); }
-    }
+    function importClassToAtp() { const atp = getActiveAtp(), cls = state.classes[0]; if (!atp || !cls) return alert('Crée d’abord une classe dans Suivi de classe.'); atp.classId = cls.id; launchAtpFromClass(cls.id); }
     function addAtpPlayerManual() {
-      const a = getActiveAtp(), n = a ? prompt('Prénom du joueur :') : null;
-      if (n?.trim()) { const fn = extractFirstNameOnly(n.trim()); a.players.push({ id: 'ap_' + uid(), firstName: fn, name: fn, points: 50, wins: 0, losses: 0, refs: 0, prevRank: a.players.length + 1 }); saveState(); render(); }
+      const a = getActiveAtp(), n = prompt('Prénom du joueur :');
+      if (a && n?.trim()) { const fn = extractFirstNameOnly(n); a.players.push({ id: 'ap_' + uid(), name: fn, firstName: fn, points: 50, wins: 0, losses: 0, refs: 0, prevRank: a.players.length + 1 }); saveState(); render(); }
     }
-    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre tous les scores à 50 pts ?')) { a.players.forEach(p => { p.points = 50; p.wins = 0; p.losses = 0; p.refs = 0; }); a.matches = []; saveState(); render(); } }
     function submitAtpMatch() {
       const a = getActiveAtp(); if (!a || !ui.atpRefId || !ui.atpWinnerId || !ui.atpLoserId) return;
       sortAtpPlayers(a); a.players.forEach((p, i) => p.prevRank = i + 1);
-      const calc = previewAtpMatchPoints(a, ui.atpRefId, ui.atpWinnerId, ui.atpLoserId);
-      const r = a.players.find(p => p.id === ui.atpRefId), w = a.players.find(p => p.id === ui.atpWinnerId), l = a.players.find(p => p.id === ui.atpLoserId);
-      w.points += calc.winPts; w.wins++; l.points += calc.lossPts; l.losses++; r.points += calc.refPts; r.refs++;
+      const pts = previewAtpMatchPoints(a, ui.atpRefId, ui.atpWinnerId, ui.atpLoserId);
+      const w = a.players.find(p => p.id === ui.atpWinnerId), l = a.players.find(p => p.id === ui.atpLoserId), r = a.players.find(p => p.id === ui.atpRefId);
+      w.points += pts.winPts; w.wins++; l.points = Math.max(0, l.points + pts.lossPts); l.losses++; r.points += pts.refPts; r.refs++;
       const wName = getAtpPlayerDisplayName(a, w), lName = getAtpPlayerDisplayName(a, l), rName = getAtpPlayerDisplayName(a, r);
-      a.matches.unshift({ id: 'am_' + uid(), time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), refId: r.id, refName: rName, winnerId: w.id, winnerName: wName, loserId: l.id, loserName: lName, winPts: calc.winPts, lossPts: calc.lossPts, refPts: calc.refPts });
+      a.matches.unshift({ id: 'am_' + uid(), time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), refId: r.id, refName: rName, winnerId: w.id, winnerName: wName, loserId: l.id, loserName: lName, winPts: pts.winPts, lossPts: pts.lossPts, refPts: pts.refPts });
       ui.atpRefModal = false; saveState(); render();
     }
     function undoLastAtpMatch() {
       const a = getActiveAtp(), m = a?.matches.shift(); if (!m) return;
-      const r = a.players.find(p => p.id === m.refId), w = a.players.find(p => p.id === m.winnerId), l = a.players.find(p => p.id === m.loserId);
-      if (w) { w.points -= m.winPts; w.wins = Math.max(0, w.wins - 1); } if (l) { l.points -= m.lossPts; l.losses = Math.max(0, l.losses - 1); } if (r) { r.points -= m.refPts; r.refs = Math.max(0, r.refs - 1); }
+      const w = a.players.find(p => p.id === m.winnerId), l = a.players.find(p => p.id === m.loserId), r = a.players.find(p => p.id === m.refId);
+      if (w) { w.points = Math.max(0, w.points - m.winPts); w.wins = Math.max(0, w.wins - 1); }
+      if (l) { l.points = Math.max(0, l.points - m.lossPts); l.losses = Math.max(0, l.losses - 1); }
+      if (r) { r.points = Math.max(0, r.points - m.refPts); r.refs = Math.max(0, r.refs - 1); }
       saveState(); render();
     }
+    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre tous les joueurs à 50 pts ?')) { a.players.forEach((p, i) => { p.points = 50; p.wins = p.losses = p.refs = 0; p.prevRank = i + 1; }); a.matches = []; saveState(); render(); } }
 
     // Multi-Chrono
-    function playBeep(freq = 880, dur = 0.25) {
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
-        g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-        o.start(); o.stop(ctx.currentTime + dur);
-      } catch (e) {}
-    }
-    function formatMs(ms) {
-      const a = Math.max(0, Math.floor(ms)), m = Math.floor(a / 60000), s = Math.floor((a % 60000) / 1000), d = Math.floor((a % 1000) / 100);
-      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`;
-    }
-    function getTimerCurrentMs(t) {
-      const e = t.running && t.startedAt ? t.elapsedMs + (Date.now() - t.startedAt) : t.elapsedMs;
-      return t.mode === 'chrono' ? e : Math.max(0, t.durationMs - e);
-    }
-    function addChronoItem() {
-      const i = state.timers.length;
-      state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (i + 1), mode: 'chrono', color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false });
-      saveState(); render();
-    }
-    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { t.mode = t.mode === 'chrono' ? 'timer' : 'chrono'; t.running = false; t.elapsedMs = 0; t.alerted = false; saveState(); render(); } }
-    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { t.durationMs = ms; t.elapsedMs = 0; t.running = false; t.alerted = false; saveState(); render(); } }
-    function customTimerInput(id) { const t = state.timers.find(x => x.id === id), s = t ? prompt('Durée en secondes :', Math.round(t.durationMs / 1000)) : null; if (s !== null && Number(s) > 0) setTimerPreset(id, Number(s) * 1000); }
-    function toggleSingleChrono(id) {
-      const t = state.timers.find(x => x.id === id); if (!t) return;
-      if (t.running) { t.elapsedMs += Date.now() - t.startedAt; t.running = false; t.startedAt = null; }
-      else { t.startedAt = Date.now(); t.running = true; t.alerted = false; }
-      saveState(); render();
-    }
-    function resetSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; saveState(); render(); } }
-    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
-    function allChronosAction(act) {
-      const now = Date.now();
-      state.timers.forEach(t => {
-        if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; t.alerted = false; }
-        else if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; }
-        else if (act === 'reset') { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; }
-      });
-      saveState(); render();
-    }
+    function getTimerCurrentMs(t) { if (t.mode === 'chrono') return t.elapsedMs + (t.running ? Date.now() - t.startedAt : 0); const r = t.durationMs - (t.elapsedMs + (t.running ? Date.now() - t.startedAt : 0)); return r > 0 ? r : 0; }
+    function formatMs(ms) { const tot = Math.floor(ms / 1000), m = Math.floor(tot / 60), s = tot % 60, d = Math.floor((ms % 1000) / 100); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`; }
+    function addChronoItem() { const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6']; state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (state.timers.length + 1), mode: 'chrono', color: colors[state.timers.length % colors.length], durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false }); saveState(); render(); }
+    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.elapsedMs = 0; t.laps = []; t.alerted = false; t.mode = t.mode === 'chrono' ? 'timer' : 'chrono'; saveState(); render(); } }
+    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { t.durationMs = ms; t.elapsedMs = 0; t.alerted = false; saveState(); render(); } }
+    function customTimerInput(id) { const s = Number(prompt('Durée en secondes :', '90')); if (s > 0) setTimerPreset(id, s * 1000); }
+    function toggleSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (!t) return; t.running ? (t.elapsedMs += Date.now() - t.startedAt, t.running = false) : (t.startedAt = Date.now(), t.running = true, t.alerted = false); saveState(); render(); }
+    function resetSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.elapsedMs = 0; t.laps = []; t.alerted = false; saveState(); render(); } }
+    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t?.running) { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
+    function allChronosAction(act) { const now = Date.now(); state.timers.forEach(t => { if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; t.alerted = false; } if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; } if (act === 'reset') { t.running = false; t.elapsedMs = 0; t.laps = []; t.alerted = false; } }); saveState(); render(); }
     setInterval(() => {
-      let dirty = false;
+      if (ui.view !== 'chrono') return;
       state.timers.forEach(t => {
-        if (!t.running) return;
-        const cur = getTimerCurrentMs(t);
-        if (t.mode === 'timer' && cur <= 0) {
-          t.running = false; t.elapsedMs = t.durationMs; t.alerted = true; dirty = true;
-          playBeep(950, 0.45);
-          if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
-        }
-        const el = $('timer-val-' + t.id);
-        if (el) el.textContent = formatMs(cur);
+        const el = $('timer-val-' + t.id); if (el) el.textContent = formatMs(getTimerCurrentMs(t));
+        if (t.mode === 'timer' && t.running && getTimerCurrentMs(t) <= 0 && !t.alerted) { t.running = false; t.alerted = true; playBeep(880, 0.45); saveState(); render(); }
       });
-      if (dirty) { saveState(); render(); }
-    }, 100);
+    }, 80);
 
     // Aléatoire
-    function createRandomList() {
-      const n = prompt('Nom de la liste :', 'Défis EPS');
-      if (n?.trim()) { const l = { id: 'rnd_' + uid(), name: n.trim(), items: ['10 pompes', '15 squats', '20s gainage', 'Sprint aller-retour'] }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); }
-    }
+    function createRandomList() { const n = prompt('Nom de la liste :', 'Défis EPS'); if (n?.trim()) { const l = { id: 'rl_' + uid(), name: n.trim(), items: ['Action 1', 'Action 2', 'Action 3', 'Action 4'] }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
     function importClassToRandom() {
-      if (!state.classes.length) return;
-      const c = state.classes.length === 1 ? state.classes[0] : state.classes[Math.max(0, Number(prompt('Numéro de classe :\n' + state.classes.map((x, i) => `${i + 1}. ${x.name}`).join('\n'), '1')) - 1)];
-      if (!c) return;
-      const l = { id: 'rnd_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) };
+      const c = getActiveClass() || state.classes[0]; if (!c || !c.students.length) return alert('Ajoute des élèves à une classe d’abord.');
+      const l = { id: 'rl_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) };
       state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render();
     }
-    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = l ? prompt('Nouvel élément :') : null; if (v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
+    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = prompt('Nouvel élément :'); if (l && v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
     function drawWheelCanvas() {
-      const cv = $('wheel-canvas'), l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0];
-      if (!cv || !l) return;
-      const items = ui.rndNoRepeat ? l.items.filter((_, i) => !ui.rndExcluded.includes(i)) : l.items;
-      const ctx = cv.getContext('2d'), cx = 160, cy = 160, r = 148;
-      ctx.clearRect(0, 0, 320, 320);
-      if (!items.length) return;
-      const arc = (2 * Math.PI) / items.length, cols = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#14b8a6'];
-      items.forEach((it, i) => {
-        const ang = ui.rndWheelAngle + i * arc;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, ang, ang + arc); ctx.closePath();
-        ctx.fillStyle = cols[i % cols.length]; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(it.length > 16 ? it.slice(0, 15) + '…' : it, r - 12, 4); ctx.restore();
+      const cv = $('wheel-canvas'); if (!cv) return;
+      const l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0]; if (!l) return;
+      const items = ui.rndNoRepeat ? l.items.filter((_, i) => !ui.rndExcluded.includes(i)) : l.items, ctx = cv.getContext('2d'), cx = 160, cy = 160, r = 148;
+      ctx.clearRect(0, 0, 320, 320); if (!items.length) return;
+      const arc = (2 * Math.PI) / items.length, palette = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
+      items.forEach((txt, i) => {
+        const a = ui.rndWheelAngle + i * arc;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a, a + arc); ctx.fillStyle = palette[i % palette.length]; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(a + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(txt.slice(0, 16), r - 12, 4); ctx.restore();
       });
     }
     function spinRandomizer() {
       const l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0]; if (!l || ui.rndSpinning) return;
-      const avail = l.items.map((it, i) => ({ it, orig: i })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.orig));
-      if (!avail.length) return;
-      ui.rndSpinning = true; ui.rndWinner = null; render();
-      const win = avail[Math.floor(Math.random() * avail.length)], winLocal = avail.indexOf(win), n = avail.length;
-      if (ui.rndMode === 'wheel') {
-        const arc = (2 * Math.PI) / n, start = ui.rndWheelAngle, target = (-Math.PI / 2) - (winLocal + 0.5) * arc;
-        let delta = ((target - start) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-        delta += 5 * 2 * Math.PI;
-        const t0 = performance.now();
-        const step = (now) => {
-          const p = Math.min(1, (now - t0) / 2600);
-          ui.rndWheelAngle = start + delta * (1 - Math.pow(1 - p, 3));
-          drawWheelCanvas();
-          if (p < 1) requestAnimationFrame(step);
-          else { ui.rndSpinning = false; ui.rndWinner = win.it; if (ui.rndNoRepeat) ui.rndExcluded.push(win.orig); if (ui.rndSound) playBeep(980, 0.25); render(); }
-        };
-        requestAnimationFrame(step);
-      } else {
-        let s = 0, tot = 18 + Math.floor(Math.random() * 8);
-        const iv = setInterval(() => {
-          ui.rndHighlightIdx = s % n;
-          if (ui.rndSound) playBeep(440 + (s % 5) * 45, 0.04);
+      const avail = l.items.map((v, i) => ({ v, i })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.i)); if (!avail.length) return;
+      ui.rndSpinning = true; ui.rndWinner = null;
+      const chosen = avail[Math.floor(Math.random() * avail.length)], dur = 2400, t0 = performance.now(), startA = ui.rndWheelAngle, targetA = startA + Math.PI * 10 + Math.random() * 6;
+      const step = (now) => {
+        const p = Math.min(1, (now - t0) / dur), ease = 1 - Math.pow(1 - p, 3);
+        ui.rndWheelAngle = startA + (targetA - startA) * ease;
+        if (ui.rndMode === 'wheel') drawWheelCanvas();
+        else if (Math.floor(ease * 22) !== ui.rndLastTick) { ui.rndLastTick = Math.floor(ease * 22); ui.rndHighlightIdx = Math.floor(Math.random() * avail.length); if (ui.rndSound) playBeep(520, 0.03); render(); }
+        if (p < 1) requestAnimationFrame(step);
+        else {
+          ui.rndSpinning = false; ui.rndWinner = chosen.v;
+          if (ui.rndNoRepeat) ui.rndExcluded.push(chosen.i);
+          if (ui.rndSound) playBeep(780, 0.25);
           render();
-          if (++s >= tot) {
-            clearInterval(iv); ui.rndHighlightIdx = winLocal; ui.rndSpinning = false; ui.rndWinner = win.it;
-            if (ui.rndNoRepeat) ui.rndExcluded.push(win.orig);
-            if (ui.rndSound) playBeep(980, 0.25); render();
-          }
-        }, 85);
-      }
+        }
+      };
+      requestAnimationFrame(step);
     }
 
     // Plaquette Coach
-    let coachDragTokenId = null, coachDrawingStroke = null;
-    function getCoachCoords(e) {
-      const stage = $('coach-board-stage'), rect = stage.getBoundingClientRect(), pt = e.touches ? e.touches[0] : e;
-      return { x: Math.max(0, Math.min(100, ((pt.clientX - rect.left) / rect.width) * 100)), y: Math.max(0, Math.min(100, ((pt.clientY - rect.top) / rect.height) * 100)) };
-    }
-    function addCoachToken(team) {
-      const cb = state.coachBoard, same = cb.tokens.filter(t => t.team === team);
-      if (team === 'ball') cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 });
-      else if (same.length < 11) cb.tokens.push({ id: 'tk_' + uid(), team, label: String(same.length + 1), x: team === 'blue' ? 28 + (same.length % 4) * 5 : 68 - (same.length % 4) * 5, y: 20 + (same.length % 5) * 14 });
-      saveState(); render();
-    }
-    function removeCoachToken(team) {
-      const cb = state.coachBoard;
-      for (let i = cb.tokens.length - 1; i >= 0; i--) { if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); break; } }
-      saveState(); render();
-    }
-    function onCoachTokenDown(e, id) { if (ui.coachTool !== 'move') return; e.stopPropagation(); coachDragTokenId = id; }
-    function onCoachStageDown(e) {
-      const pos = getCoachCoords(e);
-      if (ui.coachTool === 'draw') {
-        coachDrawingStroke = { id: 'st_' + uid(), color: ui.coachPenColor, dashed: ui.coachDashed, points: [pos] };
-        state.coachBoard.strokes.push(coachDrawingStroke); drawCoachCanvas();
-      } else if (ui.coachTool === 'text') {
-        const txt = prompt('Texte tactique :');
-        if (txt?.trim()) { state.coachBoard.texts.push({ id: 'tx_' + uid(), text: txt.trim(), x: pos.x, y: pos.y, color: ui.coachPenColor }); saveState(); drawCoachCanvas(); }
-      }
-    }
-    function onCoachStageMove(e) {
-      if (!coachDragTokenId && !coachDrawingStroke) return;
-      e.preventDefault(); const pos = getCoachCoords(e);
-      if (coachDragTokenId) {
-        const tk = state.coachBoard.tokens.find(t => t.id === coachDragTokenId);
-        if (tk) { tk.x = pos.x; tk.y = pos.y; const el = $('coach-tk-' + tk.id); if (el) { el.style.left = tk.x + '%'; el.style.top = tk.y + '%'; } }
-      } else if (coachDrawingStroke) { coachDrawingStroke.points.push(pos); drawCoachCanvas(); }
-    }
-    function onCoachStageUp() { if (coachDragTokenId || coachDrawingStroke) { coachDragTokenId = null; coachDrawingStroke = null; saveState(); } }
-    function undoCoachDrawing() {
-      const cb = state.coachBoard;
-      if (cb.strokes.length) cb.strokes.pop(); else if (cb.texts.length) cb.texts.pop();
-      saveState(); drawCoachCanvas();
-    }
+    let coachDrag = { active: false, mode: null, tokenId: null };
     function drawCoachCanvas() {
       const cv = $('coach-canvas'); if (!cv) return;
-      const ctx = cv.getContext('2d'), w = 1000, h = 625, spId = state.coachBoard.sport;
-      const spObj = APP_CONFIG.sports.find(s => s.id === spId) || APP_CONFIG.sports[0];
-      ctx.fillStyle = spObj.bg; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 4; ctx.setLineDash([]);
-      if (spId === 'demi') {
-        ctx.strokeRect(40, 30, w - 80, h - 45); ctx.beginPath(); ctx.arc(w / 2, 110, 65, 0, Math.PI); ctx.stroke();
-        ctx.strokeRect(w / 2 - 140, 30, 280, 250); ctx.beginPath(); ctx.arc(w / 2, 280, 95, 0, Math.PI); ctx.stroke();
-        ctx.beginPath(); ctx.arc(w / 2, 110, 340, 0.14 * Math.PI, 0.86 * Math.PI); ctx.stroke();
-        ctx.beginPath(); ctx.arc(w / 2, 110, 14, 0, Math.PI * 2); ctx.stroke();
-      } else {
-        ctx.strokeRect(35, 35, w - 70, h - 70);
-        if (spId !== 'rugby') { ctx.beginPath(); ctx.moveTo(w / 2, 35); ctx.lineTo(w / 2, h - 35); ctx.stroke(); }
-        if (spId === 'handball') {
-          ctx.beginPath(); ctx.arc(35, h / 2, 165, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(w - 35, h / 2, 165, Math.PI / 2, -Math.PI / 2); ctx.stroke();
-          ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.arc(35, h / 2, 235, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(w - 35, h / 2, 235, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([]);
-        } else if (spId === 'basket') {
-          ctx.beginPath(); ctx.arc(w / 2, h / 2, 70, 0, Math.PI * 2); ctx.stroke();
-          ctx.strokeRect(35, h / 2 - 80, 185, 160); ctx.strokeRect(w - 220, h / 2 - 80, 185, 160);
-          ctx.beginPath(); ctx.arc(220, h / 2, 70, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(w - 220, h / 2, 70, Math.PI / 2, -Math.PI / 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(95, h / 2, 225, -0.43 * Math.PI, 0.43 * Math.PI); ctx.stroke();
-          ctx.beginPath(); ctx.arc(w - 95, h / 2, 225, 0.57 * Math.PI, 1.43 * Math.PI); ctx.stroke();
-        } else if (spId === 'foot' || spId === 'futsal') {
-          ctx.beginPath(); ctx.arc(w / 2, h / 2, 75, 0, Math.PI * 2); ctx.stroke();
-          ctx.strokeRect(35, h / 2 - 145, 150, 290); ctx.strokeRect(w - 185, h / 2 - 145, 150, 290);
-          ctx.strokeRect(35, h / 2 - 70, 58, 140); ctx.strokeRect(w - 93, h / 2 - 70, 58, 140);
-        } else if (spId === 'badminton') {
-          ctx.strokeRect(35, 70, w - 70, h - 140);
-          [w / 2 - 115, w / 2 + 115, 110, w - 110].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
-          ctx.beginPath(); ctx.moveTo(35, h / 2); ctx.lineTo(w / 2 - 115, h / 2); ctx.moveTo(w / 2 + 115, h / 2); ctx.lineTo(w - 35, h / 2); ctx.stroke();
-        } else if (spId === 'volley') {
-          [w / 2 - 145, w / 2 + 145].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
-        } else if (spId === 'rugby') {
-          [115, w - 115, 250, w - 250, w / 2].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
-          ctx.setLineDash([12, 12]);
-          [390, w - 390].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
-          ctx.setLineDash([]);
-        }
-      }
-      state.coachBoard.strokes.forEach(st => {
-        if (st.points.length < 2) return;
-        ctx.strokeStyle = st.color; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.setLineDash(st.dashed ? [16, 14] : []);
-        ctx.beginPath(); st.points.forEach((pt, idx) => idx === 0 ? ctx.moveTo((pt.x / 100) * w, (pt.y / 100) * h) : ctx.lineTo((pt.x / 100) * w, (pt.y / 100) * h)); ctx.stroke();
-        const p2 = st.points[st.points.length - 1], p1 = st.points[Math.max(0, st.points.length - 4)];
-        const x2 = (p2.x / 100) * w, y2 = (p2.y / 100) * h, ang = Math.atan2(y2 - (p1.y / 100) * h, x2 - (p1.x / 100) * w);
-        ctx.setLineDash([]); ctx.fillStyle = st.color; ctx.beginPath(); ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - 22 * Math.cos(ang - 0.45), y2 - 22 * Math.sin(ang - 0.45));
-        ctx.lineTo(x2 - 22 * Math.cos(ang + 0.45), y2 - 22 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height, pad = 36, fw = w - pad * 2, fh = h - pad * 2, cb = state.coachBoard;
+      const sportObj = APP_CONFIG.sports.find(s => s.id === cb.sport) || APP_CONFIG.sports[0];
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = sportObj.bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 4; ctx.setLineDash([]);
+      if (cb.sport !== 'demi') ctx.strokeRect(pad, pad, fw, fh);
+      const mid = (x = w / 2) => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, h - pad); ctx.stroke(); };
+      const circ = (x, y, r, s = 0, e = Math.PI * 2) => { ctx.beginPath(); ctx.arc(x, y, r, s, e); ctx.stroke(); };
+      if (cb.sport === 'handball') { mid(); circ(w / 2, h / 2, 55); ctx.beginPath(); ctx.arc(pad, h / 2, 130, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - pad, h / 2, 130, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([10, 10]); ctx.beginPath(); ctx.arc(pad, h / 2, 195, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - pad, h / 2, 195, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([]); }
+      else if (cb.sport === 'basket') { mid(); circ(w / 2, h / 2, 62); ctx.strokeRect(pad, h / 2 - 65, 135, 130); ctx.strokeRect(w - pad - 135, h / 2 - 65, 135, 130); circ(pad + 135, h / 2, 65, -Math.PI / 2, Math.PI / 2); circ(w - pad - 135, h / 2, 65, Math.PI / 2, -Math.PI / 2); circ(pad + 35, h / 2, 200, -Math.PI / 2.2, Math.PI / 2.2); circ(w - pad - 35, h / 2, 200, Math.PI - Math.PI / 2.2, Math.PI + Math.PI / 2.2); }
+      else if (cb.sport === 'foot' || cb.sport === 'futsal') { mid(); circ(w / 2, h / 2, 68); ctx.strokeRect(pad, h / 2 - 130, 135, 260); ctx.strokeRect(w - pad - 135, h / 2 - 130, 135, 260); ctx.strokeRect(pad, h / 2 - 65, 50, 130); ctx.strokeRect(w - pad - 50, h / 2 - 65, 50, 130); }
+      else if (cb.sport === 'badminton') { mid(); ctx.strokeRect(pad, pad + 35, fw, fh - 70); const s = 90; ctx.beginPath(); ctx.moveTo(w / 2 - s, pad); ctx.lineTo(w / 2 - s, h - pad); ctx.moveTo(w / 2 + s, pad); ctx.lineTo(w / 2 + s, h - pad); ctx.moveTo(pad, h / 2); ctx.lineTo(w / 2 - s, h / 2); ctx.moveTo(w / 2 + s, h / 2); ctx.lineTo(w - pad, h / 2); ctx.stroke(); }
+      else if (cb.sport === 'volley') { mid(); const a = fw / 6; ctx.beginPath(); ctx.moveTo(w / 2 - a, pad); ctx.lineTo(w / 2 - a, h - pad); ctx.moveTo(w / 2 + a, pad); ctx.lineTo(w / 2 + a, h - pad); ctx.stroke(); }
+      else if (cb.sport === 'rugby') { mid(); [pad + fw * 0.12, w - pad - fw * 0.12, pad + fw * 0.28, w - pad - fw * 0.28].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, h - pad); ctx.stroke(); }); }
+      else if (cb.sport === 'demi') { const cx = w / 2, topY = 55, botY = h - 35, halfW = 390; ctx.beginPath(); ctx.moveTo(cx - halfW, botY); ctx.lineTo(cx - halfW, topY); ctx.lineTo(cx + halfW, topY); ctx.lineTo(cx + halfW, botY); ctx.stroke(); circ(cx, botY, 95, Math.PI, 0); ctx.strokeRect(cx - 105, topY, 210, 225); circ(cx, topY + 225, 105, 0, Math.PI); circ(cx, topY + 55, 315, 0.08 * Math.PI, 0.92 * Math.PI); }
+
+      cb.strokes.forEach(st => {
+        if (!st.pts || st.pts.length < 2) return;
+        ctx.strokeStyle = st.color || '#fff'; ctx.fillStyle = st.color || '#fff'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash(st.dashed ? [14, 12] : []);
+        ctx.beginPath(); st.pts.forEach((p, i) => { const px = (p.x / 100) * w, py = (p.y / 100) * h; i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }); ctx.stroke();
+        const p1 = st.pts[st.pts.length - 2], p2 = st.pts[st.pts.length - 1], ang = Math.atan2(((p2.y - p1.y) / 100) * h, ((p2.x - p1.x) / 100) * w), ex = (p2.x / 100) * w, ey = (p2.y / 100) * h;
+        ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - 16 * Math.cos(ang - 0.45), ey - 16 * Math.sin(ang - 0.45)); ctx.lineTo(ex - 16 * Math.cos(ang + 0.45), ey - 16 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
       });
-      state.coachBoard.texts.forEach(tx => {
-        const x = (tx.x / 100) * w, y = (tx.y / 100) * h;
-        ctx.font = '900 22px sans-serif'; const m = ctx.measureText(tx.text);
-        ctx.fillStyle = 'rgba(15,23,42,0.75)'; ctx.fillRect(x - m.width / 2 - 10, y - 20, m.width + 20, 28);
-        ctx.fillStyle = tx.color; ctx.textAlign = 'center'; ctx.fillText(tx.text, x, y);
-      });
+      ctx.setLineDash([]); ctx.font = '900 22px sans-serif'; ctx.textAlign = 'center';
+      cb.texts.forEach(tx => { const x = (tx.x / 100) * w, y = (tx.y / 100) * h; ctx.lineWidth = 5; ctx.strokeStyle = '#0f172a'; ctx.strokeText(tx.text, x, y); ctx.fillStyle = tx.color || '#fff'; ctx.fillText(tx.text, x, y); });
     }
+    function getStagePct(ev) { const st = $('coach-board-stage'), r = st.getBoundingClientRect(), pt = ev.touches ? ev.touches[0] : ev; return { x: Math.max(2, Math.min(98, ((pt.clientX - r.left) / r.width) * 100)), y: Math.max(2, Math.min(98, ((pt.clientY - r.top) / r.height) * 100)) }; }
+    function onCoachTokenDown(ev, id) { ev.stopPropagation(); coachDrag = { active: true, mode: 'token', tokenId: id }; }
+    function onCoachStageDown(ev) {
+      const p = getStagePct(ev);
+      if (ui.coachTool === 'text') { const t = prompt('Texte tactique :'); if (t?.trim()) { state.coachBoard.texts.push({ id: uid(), x: p.x, y: p.y, text: t.trim(), color: ui.coachPenColor }); saveState(); drawCoachCanvas(); } return; }
+      if (ui.coachTool === 'draw') { coachDrag = { active: true, mode: 'draw' }; state.coachBoard.strokes.push({ id: uid(), color: ui.coachPenColor, dashed: ui.coachDashed, pts: [p] }); drawCoachCanvas(); }
+    }
+    function onCoachStageMove(ev) {
+      if (!coachDrag.active) return; ev.preventDefault(); const p = getStagePct(ev);
+      if (coachDrag.mode === 'token') { const tk = state.coachBoard.tokens.find(t => t.id === coachDrag.tokenId); if (tk) { tk.x = p.x; tk.y = p.y; const el = $('coach-tk-' + tk.id); if (el) { el.style.left = p.x + '%'; el.style.top = p.y + '%'; } } }
+      else if (coachDrag.mode === 'draw') { const st = state.coachBoard.strokes[state.coachBoard.strokes.length - 1]; if (st) { st.pts.push(p); drawCoachCanvas(); } }
+    }
+    function onCoachStageUp() { if (coachDrag.active) { coachDrag = { active: false, mode: null, tokenId: null }; saveState(); } }
+    function addCoachToken(team) {
+      const cb = state.coachBoard;
+      if (team === 'ball') { const ex = cb.tokens.find(t => t.team === 'ball'); ex ? (ex.x = 50, ex.y = 50) : cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 }); }
+      else { const n = cb.tokens.filter(t => t.team === team).length + 1; cb.tokens.push({ id: 'tk_' + uid(), team, label: String(n), x: team === 'blue' ? 30 + (n % 4) * 4 : 70 - (n % 4) * 4, y: 20 + ((n * 11) % 60) }); }
+      saveState(); render();
+    }
+    function removeCoachToken(team) { const idx = [...state.coachBoard.tokens].reverse().findIndex(t => t.team === team); if (idx !== -1) { state.coachBoard.tokens.splice(state.coachBoard.tokens.length - 1 - idx, 1); saveState(); render(); } }
+    function undoCoachDrawing() { const cb = state.coachBoard; cb.strokes.length ? cb.strokes.pop() : cb.texts.pop(); saveState(); drawCoachCanvas(); }
 
     // Agenda & PP
-    function getWeekDates(iso, count = 7) {
-      const d = new Date(iso + 'T00:00:00'), day = d.getDay();
-      d.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
-      return Array.from({ length: count }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toISOString().slice(0, 10); });
-    }
-    const formatFrenchDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-    function openAgendaModal(evId = null, preDate = null, preCatId = '', preTitle = '') {
-      ui.agEditingEventId = evId; ui.agPrefillCatId = preCatId; ui.agPrefillTitle = preTitle;
-      if (preDate) ui.agSelectedDate = preDate;
+    function getWeekDates(iso, days = 7) { const d = new Date(iso + 'T00:00:00'), day = d.getDay(); d.setDate(d.getDate() - day + (day === 0 ? -6 : 1)); return Array.from({ length: days }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toISOString().slice(0, 10); }); }
+    function formatFrenchDate(iso) { return new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    function openAgendaModal(evId, dateISO = null, prefillCatId = '', prefillTitle = '') {
+      ui.agEditingEventId = evId;
+      if (dateISO) ui.agSelectedDate = dateISO;
+      ui.agPrefillCatId = prefillCatId; ui.agPrefillTitle = prefillTitle;
       const ev = evId ? state.agendaEvents.find(e => e.id === evId) : null;
-      const cat = state.agendaCategories.find(c => c.id === (ev ? ev.categoryId : preCatId));
-      ui.agFormColor = ev ? ev.color : (cat ? cat.defaultColor : '#059669');
-      ui.agModalOpen = true; render();
+      const cat = state.agendaCategories.find(c => c.id === (ev?.categoryId || prefillCatId));
+      ui.agFormColor = ev?.color || cat?.defaultColor || '#059669'; ui.agModalOpen = true; render();
     }
-    function handleAgendaPresetTrigger(catId, title, dateIso) {
+    function isHolidayCategory(cat) { return Boolean(cat && (cat.isHolidayCat || cat.id === 'acat_vacances' || /vacances/i.test(cat.name || ''))); }
+    function openHolidayModal(startISO = ui.agSelectedDate) {
+      ui.agHolidayStartDate = startISO || todayISO();
+      ui.agHolidayEndDate = addDaysISO(ui.agHolidayStartDate, 13);
+      ui.agHolidayModalOpen = true;
+      render();
+    }
+    function handleAgendaPresetTrigger(catId, title, dateISO = ui.agSelectedDate) {
       const cat = state.agendaCategories.find(c => c.id === catId);
-      if (cat?.isHolidayCat || catId === 'acat_vacances') {
-        const base = dateIso || ui.agSelectedDate || todayISO();
-        ui.agHolidayStartDate = base; ui.agHolidayEndDate = addDaysISO(base, 13); ui.agHolidayModalOpen = true;
-        return render();
-      }
-      openAgendaModal(null, dateIso || ui.agSelectedDate, catId, title);
+      if (isHolidayCategory(cat) || /vacances/i.test(title || '')) return openHolidayModal(dateISO);
+      openAgendaModal(null, dateISO, catId, title);
     }
     function saveHolidaySpan() {
       const start = ui.agHolidayStartDate, end = ui.agHolidayEndDate;
-      if (!start || !end || end < start) return;
-      const holCat = state.agendaCategories.find(c => c.isHolidayCat || c.id === 'acat_vacances');
-      const catId = holCat ? holCat.id : 'acat_vacances', color = holCat ? holCat.defaultColor : '#eab308';
-      let cur = start, guard = 0;
-      while (cur <= end && guard < 120) {
-        state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: catId, title: 'Vacances scolaires', classId: '', date: cur, startTime: '00:00', endTime: '23:59', location: '', color });
-        cur = addDaysISO(cur, 1); guard++;
+      if (!start || !end || end < start) return alert('La date de fin doit être postérieure ou égale à la date de début.');
+      const holCat = state.agendaCategories.find(c => isHolidayCategory(c)) || state.agendaCategories[0];
+      const d1 = new Date(start + 'T00:00:00'), d2 = new Date(end + 'T00:00:00');
+      const totalDays = Math.min(90, Math.round((d2 - d1) / 86400000) + 1);
+      for (let i = 0; i < totalDays; i++) {
+        const curISO = addDaysISO(start, i);
+        state.agendaEvents.push({
+          id: 'agev_' + uid(), categoryId: holCat?.id || 'acat_vacances',
+          title: `Vacances scolaires (J${i + 1}/${totalDays})`, classId: '', date: curISO,
+          startTime: '00:00', endTime: '23:59', location: '', notes: `Période du ${start} au ${end}`,
+          color: holCat?.defaultColor || '#eab308'
+        });
       }
       ui.agHolidayModalOpen = false; ui.agSelectedDate = start; saveState(); render();
     }
     function saveAgendaEvent() {
-      const title = $('ag-form-title')?.value.trim(); if (!title) return;
-      const p = { categoryId: $('ag-form-cat')?.value || '', title, classId: $('ag-form-class')?.value || '', date: $('ag-form-date')?.value || ui.agSelectedDate, startTime: $('ag-form-start')?.value || '08:00', endTime: $('ag-form-end')?.value || '09:00', location: $('ag-form-loc')?.value.trim() || '', color: ui.agFormColor };
-      if (ui.agEditingEventId) { const i = state.agendaEvents.findIndex(e => e.id === ui.agEditingEventId); if (i !== -1) state.agendaEvents[i] = { ...state.agendaEvents[i], ...p }; }
-      else state.agendaEvents.push({ id: 'agev_' + uid(), ...p });
+      const title = $('ag-form-title')?.value.trim(); if (!title) return alert('Indique un intitulé.');
+      const data = { categoryId: $('ag-form-cat').value, title, classId: $('ag-form-class').value, date: $('ag-form-date').value, startTime: $('ag-form-start').value, endTime: $('ag-form-end').value, location: $('ag-form-loc').value.trim(), color: ui.agFormColor };
+      if (ui.agEditingEventId) Object.assign(state.agendaEvents.find(e => e.id === ui.agEditingEventId), data);
+      else state.agendaEvents.push({ id: 'agev_' + uid(), ...data });
       ui.agModalOpen = false; saveState(); render();
     }
-    function createAgendaCategory() {
-      const n = prompt('Nom de la catégorie :');
-      if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % APP_CONFIG.eventColors.length], presets: [n.trim()] }); saveState(); render(); }
-    }
-    function addAgendaPreset(catId) { const c = state.agendaCategories.find(x => x.id === catId), n = c ? prompt('Nom du jalon rapide :') : null; if (n?.trim()) { c.presets.push(n.trim()); saveState(); render(); } }
+    function createAgendaCategory() { const n = prompt('Nom de la catégorie :'); if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % APP_CONFIG.eventColors.length], presets: [n.trim()] }); saveState(); render(); } }
+    function addAgendaPreset(catId) { const c = state.agendaCategories.find(x => x.id === catId), n = prompt('Nom du jalon :'); if (c && n?.trim()) { c.presets.push(n.trim()); saveState(); render(); } }
     function generateCourseSeries() {
-      const cId = $('cb-class')?.value || '', act = $('cb-activity')?.value.trim() || 'Cours EPS', loc = $('cb-location')?.value.trim() || '', st = $('cb-start')?.value || '08:00', en = $('cb-end')?.value || '10:00';
-      const wks = Math.max(1, Number($('cb-weeks')?.value) || 7), sd = $('cb-startdate')?.value || ui.agSelectedDate, cat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0];
-      const base = new Date(sd + 'T00:00:00');
-      for (let w = 0; w < wks; w++) {
-        ui.agCourseDays.forEach(d => {
-          const dt = new Date(base); dt.setDate(base.getDate() + w * 7 + ((d - base.getDay() + 7) % 7));
-          state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: cat.id, title: act, classId: cId, date: dt.toISOString().slice(0, 10), startTime: st, endTime: en, location: loc, color: cat.defaultColor });
-        });
-      }
+      const cId = $('cb-class').value, act = $('cb-activity').value.trim(), loc = $('cb-location').value.trim(), st = $('cb-start').value, en = $('cb-end').value, wks = Math.min(36, Math.max(1, Number($('cb-weeks').value) || 7)), sd = $('cb-startdate').value;
+      if (!ui.agCourseDays.length) return alert('Choisis au moins un jour.');
+      const cls = state.classes.find(c => c.id === cId), cCat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0], base = new Date(sd + 'T00:00:00');
+      for (let i = 0; i < wks * 7; i++) { const d = new Date(base); d.setDate(base.getDate() + i); if (ui.agCourseDays.includes(d.getDay())) state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: cCat.id, title: act || (cls ? `EPS - ${cls.name}` : 'Cours EPS'), classId: cId, date: d.toISOString().slice(0, 10), startTime: st, endTime: en, location: loc, color: cCat.defaultColor }); }
       ui.agCourseBuilderModal = false; saveState(); render();
     }
 
     // =========================================================================
-    // 8. GESTIONNAIRE DE COLONNES & DRAG-AND-DROP
+    // 8. GESTIONNAIRE DE COLONNES (REDIMENSIONNEMENT & RÉORGANISATION)
     // =========================================================================
-    function getFolderColWidth(folder, key, defPx) { const w = Number(folder?.colWidths?.[key]); return w >= 48 && w <= 420 ? w : defPx; }
+    function getFolderColWidth(folder, key, fallback) { return Number(folder?.colWidths?.[key]) || fallback; }
+    function setFolderColWidth(folder, key, px) { folder.colWidths = folder.colWidths || {}; folder.colWidths[key] = Math.round(px); }
     const colManager = {
-      resizing: null, dragging: null, ghost: null, dropTargetKey: null, rafPending: false,
-      startResize(e, colKey, defaultPx) {
-        e.preventDefault(); e.stopPropagation();
-        const folder = getActiveFolder(getActiveClass()); if (!folder) return;
-        const pt = e.touches ? e.touches[0] : e;
-        this.resizing = { colKey, startX: pt.clientX, startW: getFolderColWidth(folder, colKey, defaultPx), curW: getFolderColWidth(folder, colKey, defaultPx) };
-        this.bindMove();
+      mode: null, key: null, kind: null, startX: 0, startW: 0, targetKey: null, ghost: null,
+      clientX(e) { return e.touches ? e.touches[0].clientX : e.clientX; },
+      clientY(e) { return e.touches ? e.touches[0].clientY : e.clientY; },
+      startResize(e, key, defPx) {
+        e.stopPropagation(); e.preventDefault();
+        const f = getActiveFolder(getActiveClass()); if (!f) return;
+        this.mode = 'resize'; this.key = key; this.startX = this.clientX(e); this.startW = getFolderColWidth(f, key, defPx);
+        this.bind();
       },
-      startDrag(e, kind, colKey, label) {
-        if (e.target.closest('button') || e.target.closest('.col-resize-handle')) return;
-        const pt = e.touches ? e.touches[0] : e;
-        this.dragging = { kind, colKey, label, startX: pt.clientX, startY: pt.clientY, active: false };
-        this.bindMove();
+      startDrag(e, kind, key, label) {
+        if (e.target.closest('button') || e.target.closest('.col-resize-handle') || e.button === 2) return;
+        this.mode = 'drag'; this.kind = kind; this.key = key; this.targetKey = null;
+        this.ghost = document.createElement('div');
+        this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl bg-slate-900 text-white font-black text-xs shadow-xl border border-white/20';
+        this.ghost.textContent = '⇄ ' + label;
+        this.ghost.style.left = (this.clientX(e) + 12) + 'px'; this.ghost.style.top = (this.clientY(e) + 12) + 'px';
+        document.body.appendChild(this.ghost);
+        this.bind();
       },
-      bindMove() {
-        const mv = (ev) => this.onMove(ev), up = () => {
-          window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
-          window.removeEventListener('touchmove', mv); window.removeEventListener('touchend', up);
-          this.onEnd();
-        };
-        window.addEventListener('mousemove', mv, { passive: false }); window.addEventListener('mouseup', up);
-        window.addEventListener('touchmove', mv, { passive: false }); window.addEventListener('touchend', up);
+      bind() {
+        this._move = (ev) => this.onMove(ev); this._up = () => this.onUp();
+        window.addEventListener('mousemove', this._move); window.addEventListener('touchmove', this._move, { passive: false });
+        window.addEventListener('mouseup', this._up); window.addEventListener('touchend', this._up);
       },
       onMove(e) {
-        const pt = e.touches ? e.touches[0] : e;
-        if (this.resizing) {
-          e.preventDefault();
-          const newW = Math.max(52, Math.min(360, Math.round(this.resizing.startW + (pt.clientX - this.resizing.startX))));
-          this.resizing.curW = newW;
-          if (!this.rafPending) {
-            this.rafPending = true;
-            requestAnimationFrame(() => {
-              this.rafPending = false;
-              if (!this.resizing) return;
-              document.querySelectorAll(`[data-col-key="${CSS.escape(this.resizing.colKey)}"]`).forEach(el => {
-                el.style.width = el.style.minWidth = el.style.maxWidth = this.resizing.curW + 'px';
-              });
-            });
-          }
-          return;
-        }
-        if (this.dragging) {
-          if (!this.dragging.active) {
-            if (Math.hypot(pt.clientX - this.dragging.startX, pt.clientY - this.dragging.startY) < 8) return;
-            this.dragging.active = true;
-            this.ghost = document.createElement('div');
-            this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl text-xs font-black text-white bg-blue-600 shadow-xl';
-            this.ghost.textContent = '⇄ ' + this.dragging.label;
-            document.body.appendChild(this.ghost);
-          }
-          e.preventDefault();
-          if (this.ghost) { this.ghost.style.left = (pt.clientX + 12) + 'px'; this.ghost.style.top = (pt.clientY + 12) + 'px'; }
-          const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(`[data-drag-kind="${this.dragging.kind}"]`);
-          const targetKey = el?.dataset?.colKey && el.dataset.colKey !== this.dragging.colKey ? el.dataset.colKey : null;
-          if (targetKey !== this.dropTargetKey) {
-            document.querySelectorAll('.col-drag-target').forEach(x => x.classList.remove('col-drag-target'));
-            if (targetKey && el) el.classList.add('col-drag-target');
-            this.dropTargetKey = targetKey;
-          }
+        if (!this.mode) return;
+        if (e.cancelable) e.preventDefault();
+        const cx = this.clientX(e), cy = this.clientY(e);
+        if (this.mode === 'resize') {
+          const nw = Math.max(48, Math.min(420, this.startW + (cx - this.startX)));
+          document.querySelectorAll(`[data-col-key="${CSS.escape(this.key)}"]`).forEach(el => { el.style.width = nw + 'px'; el.style.minWidth = nw + 'px'; el.style.maxWidth = nw + 'px'; });
+          const f = getActiveFolder(getActiveClass()); if (f) setFolderColWidth(f, this.key, nw);
+        } else if (this.mode === 'drag') {
+          if (this.ghost) { this.ghost.style.left = (cx + 12) + 'px'; this.ghost.style.top = (cy + 12) + 'px'; }
+          document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
+          const th = document.elementFromPoint(cx, cy)?.closest(`th[data-drag-kind="${this.kind}"]`);
+          const tk = th?.getAttribute('data-col-key');
+          if (th && tk && tk !== this.key) { th.classList.add('col-drag-target'); this.targetKey = tk; } else this.targetKey = null;
         }
       },
-      onEnd() {
-        const folder = getActiveFolder(getActiveClass());
-        if (this.resizing && folder) { folder.colWidths = folder.colWidths || {}; folder.colWidths[this.resizing.colKey] = this.resizing.curW; saveState(); }
-        if (this.dragging?.active && this.dropTargetKey && folder) {
-          if (this.dragging.kind === 'grade') {
-            const from = folder.columns.findIndex(c => c.id === this.dragging.colKey), to = folder.columns.findIndex(c => c.id === this.dropTargetKey);
-            if (from !== -1 && to !== -1) { const [mv] = folder.columns.splice(from, 1); folder.columns.splice(to, 0, mv); saveState(); }
-          } else {
-            const from = folder.attendanceDates.indexOf(this.dragging.colKey), to = folder.attendanceDates.indexOf(this.dropTargetKey);
-            if (from !== -1 && to !== -1) { const [mv] = folder.attendanceDates.splice(from, 1); folder.attendanceDates.splice(to, 0, mv); saveState(); }
-          }
-        }
-        document.querySelectorAll('.col-drag-target').forEach(x => x.classList.remove('col-drag-target'));
+      onUp() {
+        window.removeEventListener('mousemove', this._move); window.removeEventListener('touchmove', this._move);
+        window.removeEventListener('mouseup', this._up); window.removeEventListener('touchend', this._up);
         if (this.ghost) { this.ghost.remove(); this.ghost = null; }
-        const needRender = Boolean(this.dragging?.active);
-        this.resizing = null; this.dragging = null; this.dropTargetKey = null;
-        if (needRender) render();
+        document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
+        if (this.mode === 'resize') { saveState(); }
+        else if (this.mode === 'drag' && this.targetKey && this.targetKey !== this.key) {
+          const f = getActiveFolder(getActiveClass());
+          if (f && this.kind === 'grade') { const from = f.columns.findIndex(c => c.id === this.key), to = f.columns.findIndex(c => c.id === this.targetKey); if (from !== -1 && to !== -1) { const [m] = f.columns.splice(from, 1); f.columns.splice(to, 0, m); saveState(); render(); } }
+          else if (f && this.kind === 'attendance') { const from = f.attendanceDates.indexOf(this.key), to = f.attendanceDates.indexOf(this.targetKey); if (from !== -1 && to !== -1) { const [m] = f.attendanceDates.splice(from, 1); f.attendanceDates.splice(to, 0, m); saveState(); render(); } }
+        }
+        this.mode = null; this.key = null; this.targetKey = null;
       }
     };
 
-    const dnd = {
-      payload: null, ghost: null, activeZone: null,
-      dragStart(e, p) { this.payload = p; e.dataTransfer?.setData('text/plain', JSON.stringify(p)); },
-      over(e) { e.preventDefault(); e.currentTarget.classList.add('drop-target-active'); },
-      leave(e) { e.currentTarget.classList.remove('drop-target-active'); },
-      drop(e, zone, val) { e.preventDefault(); e.currentTarget.classList.remove('drop-target-active'); this.execute(zone, val); },
-      touchStart(e, p) {
-        if (e.target.closest('button') || e.target.closest('select')) return;
-        this.payload = p; const t = e.touches[0];
-        this.ghost = document.createElement('div');
-        this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl text-xs font-extrabold text-white shadow-xl';
-        this.ghost.style.background = p.color || '#0f172a'; this.ghost.style.left = (t.clientX + 10) + 'px'; this.ghost.style.top = (t.clientY + 10) + 'px';
-        this.ghost.textContent = p.label || 'Déplacer'; document.body.appendChild(this.ghost);
-        const mv = (ev) => {
-          ev.preventDefault(); const pt = ev.touches[0];
-          if (this.ghost) { this.ghost.style.left = (pt.clientX + 10) + 'px'; this.ghost.style.top = (pt.clientY + 10) + 'px'; }
-          const z = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-drop-zone]');
-          if (this.activeZone && this.activeZone !== z) this.activeZone.classList.remove('drop-target-active');
-          if (z) { z.classList.add('drop-target-active'); this.activeZone = z; }
-        };
-        const end = () => {
-          window.removeEventListener('touchmove', mv); window.removeEventListener('touchend', end);
-          if (this.activeZone) { this.activeZone.classList.remove('drop-target-active'); this.execute(this.activeZone.dataset.dropZone, this.activeZone.dataset.dropVal); }
-          this.clear();
-        };
-        window.addEventListener('touchmove', mv, { passive: false }); window.addEventListener('touchend', end);
-      },
-      execute(zone, val) {
-        if (!this.payload) return;
-        if (zone === 'group' && this.payload.kind === 'group') assignStudentToGroup(this.payload.id, val);
-        else if (zone === 'agenda' && this.payload.kind === 'agenda') handleAgendaPresetTrigger(this.payload.catId, this.payload.title, val);
-        this.clear();
-      },
-      clear() { if (this.ghost) { this.ghost.remove(); this.ghost = null; } this.activeZone = null; this.payload = null; }
-    };
-
     // =========================================================================
-    // 9. IMPORT EXCEL, SAUVEGARDES & SYNCHRONISATION P2P
+    // 9. IMPORT EXCEL, SAUVEGARDES, AUDIO & SYNC P2P
     // =========================================================================
-    function handleExcelFileUpload(e) {
-      const file = e.target.files?.[0]; if (!file) return;
-      if (typeof XLSX === 'undefined') return alert('Librairie Excel en cours de chargement, réessaie dans 1 seconde.');
-      const r = new FileReader();
-      r.onload = (ev) => {
+    function handleExcelFileUpload(ev) {
+      const file = ev.target.files?.[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
         try {
-          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const ref = sheet['!ref']; if (!ref) return alert('Feuille vide.');
-          const maxRow = XLSX.utils.decode_range(ref).e.r, rows = [];
-          for (let rowIdx = 1; rowIdx <= maxRow; rowIdx++) {
-            const raw = String(sheet[XLSX.utils.encode_cell({ r: rowIdx, c: 0 })]?.v ?? '').trim();
-            if (!raw) continue;
-            const parts = raw.split(/\s+/);
-            const upperWords = []; let i = 0;
-            while (i < parts.length - 1 && parts[i] === parts[i].toUpperCase() && parts[i] !== parts[i].toLowerCase()) { upperWords.push(parts[i]); i++; }
-            rows.push(upperWords.length > 0 ? { lastName: upperWords.join(' '), firstName: parts.slice(i).join(' ') } : { lastName: parts[0].toUpperCase(), firstName: parts.slice(1).join(' ') });
+          if (typeof XLSX === 'undefined') return alert('Bibliothèque Excel en cours de chargement, réessaie dans 2 secondes.');
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+          const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+          const parsed = [];
+          for (let i = 1; i < rawRows.length; i++) {
+            const cellA = String(rawRows[i]?.[0] ?? '').trim(); if (!cellA) continue;
+            const parts = cellA.split(/\s+/);
+            parsed.push({ lastName: parts[0].toUpperCase(), firstName: parts.slice(1).join(' ') });
           }
-          if (!rows.length) return alert('Aucun élève trouvé à partir de A2.');
-          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Classe Excel', rows };
+          if (!parsed.length) return alert('Aucun élève détecté dans la colonne A à partir de A2.');
+          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.(xlsx|xls|csv)$/i, '').replace(/[_-]+/g, ' ').trim() || 'Nouvelle classe', rows: parsed };
           render();
-        } catch (err) { alert('Erreur lecture fichier.'); }
+        } catch (err) { alert('Erreur lecture Excel : ' + err.message); }
       };
-      r.readAsArrayBuffer(file); e.target.value = '';
+      reader.readAsArrayBuffer(file); ev.target.value = '';
     }
     function confirmExcelImport(mode) {
-      if (!ui.excelImportPreview) return;
-      const students = ui.excelImportPreview.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
+      const p = ui.excelImportPreview; if (!p) return;
       if (mode === 'newClass') {
-        const name = $('excel-new-classname')?.value.trim() || ui.excelImportPreview.suggestedClassName;
-        const cls = makeEmptyClassShell('cls_' + uid(), name); cls.students = students;
-        state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id;
-      } else { const cls = getActiveClass(); if (cls) cls.students.push(...students); }
-      ui.excelImportPreview = null; ui.clsTab = 'grades'; saveState(); render();
+        const cls = makeEmptyClassShell('cls_' + uid(), ($('excel-new-classname')?.value || '').trim() || p.suggestedClassName);
+        cls.students = p.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
+        state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id; ui.clsTab = 'grades';
+      } else if (mode === 'append') {
+        const c = getActiveClass(); if (!c) return;
+        p.rows.forEach(r => c.students.push({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
+        ui.clsTab = 'students';
+      }
+      ui.excelImportPreview = null; saveState(); render();
     }
 
-    function getInternalBackups() { try { const r = localStorage.getItem(BACKUPS_KEY); return r ? JSON.parse(r) : []; } catch (e) { return []; } }
-    function saveInternalBackups(arr) { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(arr)); } catch (e) {} }
-    function createInternalSnapshot(label = 'Sauvegarde manuelle', silent = false) {
-      const snaps = getInternalBackups(), maxKeep = state.backupSchedule?.maxSnapshots || 8;
-      snaps.unshift({ id: 'snap_' + uid(), createdAt: Date.now(), label, summary: `${state.classes.length} cl. · ${state.evaluations.length} grilles · ${state.tournaments.length} tournois · ${state.atpTournaments.length} ATP`, data: JSON.parse(JSON.stringify(state)) });
-      saveInternalBackups(snaps.slice(0, maxKeep));
+    function getInternalBackups() { try { return JSON.parse(localStorage.getItem(BACKUPS_KEY) || '[]'); } catch (e) { return []; } }
+    function saveInternalBackups(list) { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(list)); } catch (e) {} }
+    function createInternalSnapshot(label = 'Sauvegarde auto', silent = true) {
+      const list = getInternalBackups();
+      const summary = `${state.classes.length} classe(s) · ${state.evaluations.length} grille(s) · ${state.tournaments.length} tournoi(s) · ${state.atpTournaments.length} ATP`;
+      list.unshift({ id: 'snp_' + uid(), createdAt: Date.now(), label, summary, data: JSON.parse(JSON.stringify(state)) });
+      saveInternalBackups(list.slice(0, state.backupSchedule?.maxSnapshots || 8));
       state.backupSchedule = state.backupSchedule || { frequency: 'daily', maxSnapshots: 8, lastAutoBackupAt: 0 };
       state.backupSchedule.lastAutoBackupAt = Date.now();
       saveState(false, true);
-      if (!silent) alert(`Sauvegarde interne créée (${snaps[0].summary}).`);
+      if (!silent) alert('Sauvegarde interne enregistrée.');
     }
-    function restoreInternalSnapshot(snapId) {
-      const snap = getInternalBackups().find(s => s.id === snapId);
+    function restoreInternalSnapshot(id) {
+      const snap = getInternalBackups().find(s => s.id === id);
       if (!snap || !confirm(`Restaurer "${snap.label}" du ${new Date(snap.createdAt).toLocaleString('fr-FR')} ?`)) return;
       state = hydrateState(snap.data); saveState(true, true); render(); alert('Restauration effectuée !');
     }
-    (() => {
+    function checkAutoBackupSchedule() {
       const freq = state.backupSchedule?.frequency || 'daily'; if (freq === 'off') return;
-      const elapsed = Date.now() - (state.backupSchedule?.lastAutoBackupAt || 0);
-      const due = freq === 'startup' || (freq === 'hourly' && elapsed >= 3600000) || (freq === 'daily' && elapsed >= 86400000) || (freq === 'weekly' && elapsed >= 604800000);
-      if (due && (state.classes.length || state.evaluations.length || state.tournaments.length || state.atpTournaments.length)) createInternalSnapshot('Sauvegarde automatique', true);
-    })();
+      const intervals = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
+      if (Date.now() - (state.backupSchedule?.lastAutoBackupAt || 0) >= (intervals[freq] ?? 86400000)) createInternalSnapshot('Auto (' + freq + ')', true);
+    }
 
-    function downloadJSON(obj, filename) {
+    function downloadJSONFile(obj, filename) {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' })); a.download = filename; a.click();
     }
+    function exportFullJSON() { downloadJSONFile({ type: 'eps_suite_full', exportedAt: Date.now(), data: state }, `EPS-Suite-Pro-Complet-${todayISO()}.json`); }
     function exportModuleJSON(modId) {
       const mod = MODULES.find(m => m.id === modId); if (!mod?.backupKeys) return;
-      const data = {}; mod.backupKeys.forEach(k => data[k] = state[k]);
-      downloadJSON({ app: 'EPS_SUITE_PRO_MODULE', moduleId: modId, moduleTitle: mod.title, exportedAt: new Date().toISOString(), data }, `eps_${modId}_${todayISO()}.json`);
+      const slice = {}; mod.backupKeys.forEach(k => slice[k] = state[k]);
+      downloadJSONFile({ type: 'eps_suite_module', moduleId: modId, moduleName: mod.title, exportedAt: Date.now(), data: slice }, `EPS-${modId}-${todayISO()}.json`);
     }
-    const exportFullJSON = () => downloadJSON({ app: 'EPS_SUITE_PRO_FULL', exportedAt: new Date().toISOString(), data: state }, `eps_suite_pro_complet_${todayISO()}.json`);
-
-    function importAnyJSON(e) {
-      const file = e.target.files?.[0]; if (!file) return;
+    function importAnyJSON(ev) {
+      const file = ev.target.files?.[0]; if (!file) return;
       const r = new FileReader();
-      r.onload = (ev) => {
+      r.onload = (e) => {
         try {
-          const parsed = JSON.parse(ev.target.result);
-          if (parsed?.app === 'EPS_SUITE_PRO_MODULE' && parsed.data) {
+          const parsed = JSON.parse(e.target.result); createInternalSnapshot('Avant import fichier', true);
+          if (parsed?.type === 'eps_suite_module' && parsed.data) {
             const mod = MODULES.find(m => m.id === parsed.moduleId);
-            if (!confirm(`Importer les données du module "${mod?.title || parsed.moduleId}" ?`)) return;
-            createInternalSnapshot('Avant import ' + (mod?.title || parsed.moduleId), true);
-            Object.assign(state, parsed.data); state = hydrateState(state); saveState(true, true); render();
+            if (mod?.backupKeys) { mod.backupKeys.forEach(k => { if (parsed.data[k] !== undefined) state[k] = parsed.data[k]; }); state = hydrateState(state); saveState(true, true); render(); alert(`Module "${mod.title}" restauré avec succès !`); }
           } else {
-            const raw = parsed?.data ? parsed.data : parsed;
-            if (!raw || typeof raw !== 'object') return alert('Fichier JSON invalide.');
-            if (!confirm('Importer la sauvegarde complète EPS Suite Pro ?')) return;
-            createInternalSnapshot('Avant import complet', true);
-            state = hydrateState(raw); saveState(true, true); render();
+            state = hydrateState(parsed?.data || parsed); saveState(true, true); render(); alert('Sauvegarde complète importée !');
           }
         } catch (err) { alert('Fichier JSON invalide.'); }
       };
-      r.readAsText(file); e.target.value = '';
+      r.readAsText(file); ev.target.value = '';
     }
-
-    function resetSuiviDeClasseNewYear(keepClassShells) {
-      const msg = keepClassShells ? 'Vider tous les élèves, notes, appels et dispenses tout en conservant le nom de tes classes ?' : 'Supprimer toutes les classes, élèves, notes et appels ?';
-      if (!confirm(msg)) return;
-      createInternalSnapshot('Avant nouvelle année (Suivi de classe)', true);
-      if (keepClassShells) {
-        state.classes = state.classes.map(c => makeEmptyClassShell(c.id, c.name));
-        ui.activeFolderId = state.classes[0]?.folders[0]?.id || null;
-      } else { state.classes = []; state.activeClassId = ''; ui.activeFolderId = null; }
+    function resetSuiviDeClasseNewYear(keepClassNames) {
+      if (!confirm(keepClassNames ? 'Vider tous les élèves et notes mais conserver les noms de classes ?' : 'Supprimer toutes les classes ?')) return;
+      createInternalSnapshot('Avant réinit. Suivi de classe', true);
+      if (keepClassNames) { state.classes = state.classes.map(c => makeEmptyClassShell(c.id, c.name)); ui.activeFolderId = state.classes[0]?.folders[0]?.id || null; }
+      else { state.classes = []; state.activeClassId = ''; ui.activeFolderId = null; }
       saveState(true, true); render();
     }
     function resetFullNewYearEverything() {
-      if (!confirm('Réinitialiser toute l’application pour la nouvelle année scolaire ?')) return;
+      if (!confirm('Réinitialiser classes, tournois, ATP et séances d’agenda (les grilles d’évaluation sont conservées) ?')) return;
       createInternalSnapshot('Avant réinit. Nouvelle Année', true);
-      state.classes = []; state.activeClassId = ''; state.tournaments = []; state.activeTournamentId = '';
-      state.atpTournaments = []; state.activeAtpId = ''; state.agendaEvents = [];
-      state.randomLists = state.randomLists.filter(r => !r.classId);
-      saveState(true, true); render();
+      state.classes = []; state.activeClassId = ''; ui.activeFolderId = null;
+      state.tournaments = []; state.activeTournamentId = '';
+      state.atpTournaments = []; state.activeAtpId = '';
+      state.agendaEvents = [];
+      saveState(true, true); render(); alert('Application prête pour la nouvelle année scolaire !');
+    }
+
+    const dnd = {
+      payload: null, ghost: null,
+      dragStart(ev, payload) { this.payload = payload; if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', JSON.stringify(payload)); } catch (e) {} } },
+      over(ev) { ev.preventDefault(); ev.currentTarget.classList.add('drop-target-active'); },
+      leave(ev) { ev.currentTarget.classList.remove('drop-target-active'); },
+      drop(ev, zoneKind, dropVal) { ev.preventDefault(); ev.currentTarget.classList.remove('drop-target-active'); let p = this.payload; if (!p && ev.dataTransfer) { try { p = JSON.parse(ev.dataTransfer.getData('text/plain')); } catch (e) {} } if (p) this.executeDrop(p, zoneKind, dropVal); this.clear(); },
+      touchStart(ev, payload) {
+        if (ev.target.closest('button') || ev.target.closest('select')) return;
+        this.payload = payload; const pt = ev.touches[0];
+        this.ghost = document.createElement('div'); this.ghost.className = 'fixed z-50 pointer-events-none px-3 py-1.5 rounded-xl text-white font-extrabold text-xs shadow-xl';
+        this.ghost.style.background = payload.color || '#0f172a'; this.ghost.textContent = payload.label || 'Déplacer';
+        this.ghost.style.left = (pt.clientX + 12) + 'px'; this.ghost.style.top = (pt.clientY - 12) + 'px'; document.body.appendChild(this.ghost);
+        const onMove = (mEv) => { if (!this.payload) return; mEv.preventDefault(); const t = mEv.touches[0]; this.ghost.style.left = (t.clientX + 12) + 'px'; this.ghost.style.top = (t.clientY - 12) + 'px'; document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); const z = document.elementFromPoint(t.clientX, t.clientY)?.closest(`[data-drop-zone="${this.payload.kind}"]`); if (z) z.classList.add('drop-target-active'); };
+        const onEnd = (eEv) => { window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onEnd); document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); const t = eEv.changedTouches[0], z = document.elementFromPoint(t.clientX, t.clientY)?.closest(`[data-drop-zone="${this.payload?.kind}"]`); if (z && this.payload) this.executeDrop(this.payload, z.getAttribute('data-drop-zone'), z.getAttribute('data-drop-val')); this.clear(); };
+        window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onEnd);
+      },
+      executeDrop(p, zoneKind, dropVal) {
+        if (p.kind !== zoneKind) return;
+        if (zoneKind === 'group') assignStudentToGroup(p.id, dropVal || '');
+        else if (zoneKind === 'agenda') handleAgendaPresetTrigger(p.catId, p.title, dropVal);
+      },
+      clear() { this.payload = null; if (this.ghost) { this.ghost.remove(); this.ghost = null; } }
+    };
+
+    function playBeep(freq = 660, dur = 0.2) {
+      try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), osc = ctx.createOscillator(), g = ctx.createGain(); osc.frequency.value = freq; g.gain.value = 0.1; osc.connect(g); g.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + dur); } catch (e) {}
     }
 
     const syncManager = {
-      peer: null, conn: null, status: 'offline', statusText: 'Non connecté.',
-      init(code) {
-        const clean = (code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-        if (!clean || typeof Peer === 'undefined') return;
-        state.syncCode = clean; saveState(false, true); this.disconnect(false);
-        this.status = 'connecting'; this.statusText = 'Connexion...'; render();
-        const hostId = 'epspro-host-' + clean, guestId = 'epspro-guest-' + clean + '-' + uid();
-        const p = new Peer(hostId); this.peer = p;
-        p.on('open', () => { this.status = 'connecting'; this.statusText = 'Hôte prêt : ' + clean; render(); });
-        p.on('connection', (c) => this.bindConn(c));
-        p.on('error', (err) => {
-          if (err.type === 'unavailable-id') {
-            p.destroy(); const g = new Peer(guestId); this.peer = g;
-            g.on('open', () => this.bindConn(g.connect(hostId, { reliable: true })));
-            g.on('error', () => { this.status = 'offline'; this.statusText = 'Erreur réseau.'; render(); });
-          } else { this.status = 'offline'; this.statusText = 'Erreur P2P.'; render(); }
+      peer: null, conn: null, status: 'offline', statusText: 'Hors ligne (100% autonome)',
+      init(rawCode) {
+        const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!clean) return;
+        state.syncCode = clean; saveState(false); this.disconnect(false);
+        if (typeof Peer === 'undefined') { this.statusText = 'PeerJS indisponible'; return render(); }
+        this.status = 'connecting'; this.statusText = `Connexion au canal ${clean}...`; render();
+        const hostId = 'eps-pro-host-' + clean, p = new Peer(hostId); this.peer = p;
+        p.on('open', () => { this.statusText = `En attente du 2e appareil (${clean})...`; render(); });
+        p.on('connection', c => this.bindConn(c));
+        p.on('error', err => {
+          if (err.type === 'unavailable-id') { const g = new Peer(); this.peer = g; g.on('open', () => this.bindConn(g.connect(hostId, { reliable: true }))); }
+          else { this.status = 'offline'; this.statusText = 'Erreur : ' + err.type; render(); }
         });
       },
       bindConn(c) {
         this.conn = c;
-        c.on('open', () => { this.status = 'connected'; this.statusText = 'Synchronisé (' + state.syncCode + ')'; this.sendState(); render(); });
-        c.on('data', (d) => { if (d?.type === 'SYNC_STATE' && d.payload && d.payload.updatedAt > state.updatedAt) { state = hydrateState(d.payload); saveState(false, true); render(); } });
-        c.on('close', () => { this.status = 'offline'; this.statusText = 'Déconnecté.'; render(); });
+        c.on('open', () => { this.status = 'connected'; this.statusText = `Connecté (${state.syncCode})`; this.sendState(); render(); });
+        c.on('data', msg => { if (msg?.type === 'SYNC_STATE' && msg.payload?.updatedAt > state.updatedAt) { state = hydrateState(msg.payload); saveState(false, true); render(); } });
+        c.on('close', () => { this.status = 'connecting'; this.statusText = 'Déconnecté'; render(); });
       },
-      sendState() { if (this.conn?.open) this.conn.send({ type: 'SYNC_STATE', payload: state }); },
-      disconnect(clear = true) { if (this.conn) this.conn.close(); if (this.peer) this.peer.destroy(); this.conn = null; this.peer = null; this.status = 'offline'; this.statusText = 'Non connecté.'; if (clear) { state.syncCode = ''; saveState(false, true); render(); } }
+      sendState() { if (this.conn?.open) try { this.conn.send({ type: 'SYNC_STATE', payload: state }); } catch (e) {} },
+      disconnect(clear = true) { if (this.conn) try { this.conn.close(); } catch (e) {} if (this.peer) try { this.peer.destroy(); } catch (e) {} this.conn = this.peer = null; this.status = 'offline'; this.statusText = 'Hors ligne'; if (clear) { state.syncCode = ''; saveState(false); } render(); }
     };
 
-    window.addEventListener('DOMContentLoaded', () => {
-      render();
-      if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
-    });
+    window.addEventListener('beforeunload', () => saveState(false, true));
+    checkAutoBackupSchedule();
+    render();
+    if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
   </script>
 </body>
 </html>
