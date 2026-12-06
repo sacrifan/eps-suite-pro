@@ -8,9 +8,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="EPS Suite Pro" />
   <title>EPS Suite Pro</title>
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
   <link id="pwa-manifest" rel="manifest" />
   <link id="pwa-icon" rel="apple-touch-icon" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -26,8 +23,8 @@
     }
     body.view-subpage::before {
       content: ""; position: fixed; inset: 0;
-      background: rgba(241, 245, 249, 0.8);
-      backdrop-filter: blur(2px); z-index: -1; pointer-events: none;
+      background: rgba(241, 245, 249, 0.88);
+      z-index: -1; pointer-events: none;
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -38,25 +35,16 @@
     .rubric-sticky-left { position: sticky; left: 0; z-index: 15; }
     .rubric-sticky-top { position: sticky; top: 0; z-index: 20; }
     .rubric-corner { position: sticky; left: 0; top: 0; z-index: 30; }
-    @keyframes popIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-    .animate-pop { animation: popIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    @keyframes popIn { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .animate-pop { animation: popIn 0.14s ease-out forwards; }
     @keyframes pulseBorder {
       0%, 100% { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,0.25); }
       50% { border-color: #f87171; box-shadow: 0 0 0 6px rgba(239,68,68,0.1); }
     }
     .timer-done { animation: pulseBorder 1s infinite; }
-    .drop-target-active {
-      outline: 3px dashed #2563eb !important; outline-offset: -3px;
-      background-color: #eff6ff !important; transform: scale(1.01); transition: all 0.12s ease;
-    }
-    .col-resize-handle {
-      position: absolute; right: 0; top: 0; bottom: 0; width: 10px;
-      cursor: col-resize; touch-action: none; z-index: 25;
-    }
-    .col-resize-handle::after {
-      content: ""; position: absolute; right: 2px; top: 22%; bottom: 22%;
-      width: 2px; border-radius: 2px; background: rgba(100, 116, 139, 0.35);
-    }
+    .drop-target-active { outline: 3px dashed #2563eb !important; outline-offset: -3px; background-color: #eff6ff !important; }
+    .col-resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 25; }
+    .col-resize-handle::after { content: ""; position: absolute; right: 2px; top: 22%; bottom: 22%; width: 2px; border-radius: 2px; background: rgba(100, 116, 139, 0.35); }
     .col-resize-handle:hover::after { background: #2563eb; width: 3px; }
     .col-drag-target { outline: 2.5px dashed #2563eb !important; outline-offset: -2px; background-color: #dbeafe !important; }
   </style>
@@ -66,7 +54,7 @@
 
   <script>
     // =========================================================================
-    // 1. CONFIGURATION CENTRALISÉE & UTILITAIRES DE BASE
+    // 1. CONFIGURATION & UTILITAIRES
     // =========================================================================
     const STORAGE_KEY = 'eps_suite_pro_v1';
     const BACKUPS_KEY = 'eps_suite_pro_internal_backups_v1';
@@ -75,6 +63,7 @@
     const uid = () => Math.random().toString(36).slice(2, 10);
     const todayISO = () => new Date().toISOString().slice(0, 10);
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    const isLightHex = (hex) => ['#eab308', '#facc15', '#f59e0b', '#fbbf24', '#f8fafc', '#cbd5e1', '#38bdf8'].includes(String(hex || '').toLowerCase());
 
     function addDaysISO(iso, days) {
       const d = new Date(iso + 'T00:00:00');
@@ -83,9 +72,9 @@
     }
 
     function moveArrayItem(arr, idx, dir) {
-      const target = idx + dir;
-      if (!Array.isArray(arr) || idx < 0 || target < 0 || target >= arr.length) return false;
-      [arr[idx], arr[target]] = [arr[target], arr[idx]];
+      const t = idx + dir;
+      if (!Array.isArray(arr) || idx < 0 || t < 0 || t >= arr.length) return false;
+      [arr[idx], arr[t]] = [arr[t], arr[idx]];
       return true;
     }
 
@@ -119,7 +108,7 @@
         { id: 'rugby', label: 'Rugby', bg: '#166534', ball: { emoji: '🏉', btn: '🏉 Ballon Rugby', cls: 'bg-amber-100 text-amber-950 border-amber-900 text-lg sm:text-xl' } },
         { id: 'demi', label: 'Demi-terrain', bg: '#1e40af', ball: { emoji: '🏀', btn: '🏀 Ballon', cls: 'bg-orange-100 text-orange-950 border-orange-600 text-lg sm:text-xl' } }
       ],
-      handballSvg: `<svg viewBox="0 0 36 36" class="w-5 h-5 sm:w-6 sm:h-6"><circle cx="18" cy="18" r="14" fill="#2563eb" stroke="#0f172a" stroke-width="2"/><path d="M18 4 L25 10 L23 19 L13 19 L11 10 Z" fill="#facc15" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/><path d="M18 4 V11 M25 10 L31 14 M23 19 L27 28 M13 19 L9 28 M11 10 L5 14" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round"/><circle cx="18" cy="14.5" r="2.2" fill="#ffffff"/></svg>`,
+      handballSvg: `<svg viewBox="0 0 36 36" class="w-5 h-5 sm:w-6 sm:h-6"><circle cx="18" cy="18" r="14" fill="#2563eb" stroke="#0f172a" stroke-width="2"/><path d="M18 4 L25 10 L23 19 L13 19 L11 10 Z" fill="#facc15" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/><path d="M18 4 V11 M25 10 L31 14 M23 19 L27 28 M13 19 L9 28 M11 10 L5 14" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round"/><circle cx="18" cy="14.5" r="2.2" fill="#fff"/></svg>`,
       penColors: ['#ffffff', '#facc15', '#ef4444', '#38bdf8', '#0f172a'],
       eventColors: ['#059669', '#ea580c', '#e11d48', '#eab308', '#2563eb', '#7c3aed', '#0891b2', '#334155'],
       quickIcons: [
@@ -139,19 +128,17 @@
       ]
     };
 
-    // Manifeste PWA dynamique
+    // Manifeste PWA léger
     (() => {
       try {
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#2563eb"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><circle cx="256" cy="210" r="88" fill="none" stroke="#38bdf8" stroke-width="24"/><path d="M256 155v55l38 22" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/><text x="256" y="395" font-family="sans-serif" font-weight="900" font-size="88" fill="#ffffff" text-anchor="middle">EPS PRO</text></svg>`;
-        const iconUrl = 'data:image/svg+xml;base64,' + btoa(svg);
+        const iconUrl = 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0f172a"/><circle cx="256" cy="210" r="88" fill="none" stroke="#38bdf8" stroke-width="24"/><path d="M256 155v55l38 22" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><text x="256" y="395" font-family="sans-serif" font-weight="900" font-size="88" fill="#fff" text-anchor="middle">EPS PRO</text></svg>`);
         if ($('pwa-icon')) $('pwa-icon').href = iconUrl;
-        const manifest = { name: 'EPS Suite Pro', short_name: 'EPS Pro', description: "Suite terrain professeur d'EPS", start_url: './', display: 'standalone', background_color: '#0f172a', theme_color: '#0f172a', icons: [{ src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }] };
-        if ($('pwa-manifest')) $('pwa-manifest').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/json' }));
+        if ($('pwa-manifest')) $('pwa-manifest').href = URL.createObjectURL(new Blob([JSON.stringify({ name: 'EPS Suite Pro', short_name: 'EPS Pro', start_url: './', display: 'standalone', background_color: '#0f172a', theme_color: '#0f172a', icons: [{ src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }] })], { type: 'application/json' }));
       } catch (e) {}
     })();
 
     // =========================================================================
-    // 2. REGISTRE EXTENSIBLE DES MODULES (Ajouter une appli ici)
+    // 2. REGISTRE DES MODULES
     // =========================================================================
     const MODULES = [
       { id: 'classe', title: 'Suivi de classe', topTitle: 'SUIVI DE CLASSE', icon: '📋', sub: 'Gestion de la classe, appel, notes, dispenses, groupes', color: 'from-emerald-600/90 to-teal-700/90', backupKeys: ['classes', 'activeClassId'], badge: () => { const d = state.classes.reduce((a, c) => a + (c.dispensations || []).filter(x => getDispensationInfo(x).active).length, 0); return `${state.classes.length} classe(s)${d ? ` · ${d} disp.` : ''}`; }, render: () => renderClasse() },
@@ -183,9 +170,7 @@
       { name: 'Trimestre 3', color: '#d97706' }
     ];
 
-    function makeTrimesterFolder(name, color = '#2563eb') {
-      return { id: 'fld_' + uid(), name, color, attendanceDates: [todayISO()], attendance: {}, columns: [], colWidths: {}, icons: {} };
-    }
+    const makeTrimesterFolder = (name, color = '#2563eb') => ({ id: 'fld_' + uid(), name, color, attendanceDates: [todayISO()], attendance: {}, columns: [], colWidths: {}, icons: {} });
 
     function makeEmptyClassShell(id, name) {
       const gcfgId = 'gcfg_' + uid();
@@ -214,8 +199,7 @@
     }
 
     function hydrateState(raw) {
-      const base = defaultState();
-      const s = { ...base, ...(raw || {}) };
+      const base = defaultState(), s = { ...base, ...(raw || {}) };
       const validIds = MODULES.map(m => m.id);
       s.appOrder = Array.isArray(s.appOrder) ? s.appOrder.filter(id => validIds.includes(id)) : [...validIds];
       validIds.forEach(id => { if (!s.appOrder.includes(id)) s.appOrder.push(id); });
@@ -240,9 +224,7 @@
         if (!Array.isArray(c.groupConfigs) || !c.groupConfigs.length) Object.assign(c, makeEmptyClassShell(c.id, c.name));
         if (!Array.isArray(c.folders)) c.folders = [];
         DEFAULT_TRIMESTERS.forEach(t => {
-          if (!c.folders.some(f => f.name.trim().toLowerCase() === t.name.toLowerCase())) {
-            c.folders.push(makeTrimesterFolder(t.name, t.color));
-          }
+          if (!c.folders.some(f => f.name.trim().toLowerCase() === t.name.toLowerCase())) c.folders.push(makeTrimesterFolder(t.name, t.color));
         });
         c.folders.forEach(f => {
           f.colWidths = { ...(f.attendanceDateWidths || {}), ...(f.colWidths || {}) };
@@ -269,6 +251,7 @@
       addCustomColModal: false, customIconPicker: null, excelImportPreview: null,
       evalFolderNav: null, editingEvalId: null, previewEvalId: null, moveEvalTarget: null,
       atpTab: 'ranking', atpQuickClassId: '', atpRefModal: false, atpRefId: '', atpWinnerId: '', atpLoserId: '', atpTargetHints: null,
+      atpSetupModal: null, atpEditScorePlayerId: null,
       chronoReportModal: false,
       rndMode: 'wheel', rndNoRepeat: false, rndExcluded: [], rndSpinning: false, rndWheelAngle: 0, rndHighlightIdx: -1, rndWinner: null, rndSound: true,
       coachTool: 'move', coachPenColor: '#ffffff', coachDashed: false,
@@ -286,7 +269,7 @@
         if (broadcast && syncManager.conn?.open) syncManager.sendState();
       };
       clearTimeout(saveTimer);
-      immediate ? commit() : (saveTimer = setTimeout(commit, 160));
+      immediate ? commit() : (saveTimer = setTimeout(commit, 180));
     }
 
     // =========================================================================
@@ -298,6 +281,25 @@
     const getStudentGroup = (cls, stId) => { const gc = getActiveGroupConfig(cls), gId = gc?.assignments?.[stId]; return gId ? gc.groups.find(g => g.id === gId) : null; };
     const isStudentGroupReferee = (cls, stId) => Boolean(getActiveGroupConfig(cls)?.referees?.[stId]);
     const getActiveAtp = () => state.atpTournaments.find(t => t.id === state.activeAtpId) || state.atpTournaments[0] || null;
+
+    function extractFirstNameOnly(rawName, studentId = null, classId = null) {
+      if (studentId) {
+        const cls = classId ? state.classes.find(c => c.id === classId) : state.classes.find(c => c.students.some(s => s.id === studentId));
+        const st = cls?.students.find(s => s.id === studentId);
+        if (st) return (st.firstName || st.lastName || '').trim();
+      }
+      const clean = String(rawName || '').trim();
+      if (!clean) return 'Joueur';
+      const parts = clean.split(/\s+/);
+      if (parts.length === 1) return parts[0];
+      const isUpper = (w) => w === w.toUpperCase() && w !== w.toLowerCase();
+      if (isUpper(parts[0])) return parts.slice(1).join(' ');
+      if (isUpper(parts[parts.length - 1])) return parts.slice(0, -1).join(' ');
+      return parts[0];
+    }
+
+    const getAtpPlayerDisplayName = (atp, p) => p ? extractFirstNameOnly(p.firstName || p.name, p.studentId, atp?.classId) : 'Joueur';
+    const computeAtpInitialPoints = (rankIndex, totalCount) => 50 + Math.max(0, totalCount - 1 - rankIndex) * 5;
 
     function getSortedStudents(cls) {
       if (!cls?.students) return [];
@@ -418,10 +420,10 @@
     function previewAtpMatchPoints(atp, refId, winnerId, loserId) {
       sortAtpPlayers(atp);
       const wIdx = atp.players.findIndex(p => p.id === winnerId), lIdx = atp.players.findIndex(p => p.id === loserId), cfg = atp.config;
-      const rankGap = wIdx - lIdx;
+      const gap = wIdx - lIdx;
       return {
-        winPts: (rankGap >= 1 && rankGap <= 5) ? (Number(cfg.winDiff[rankGap]) || 10) : (rankGap < 0 ? (Number(cfg.winDiff.lower) || 6) : (Number(cfg.winDiff[1]) || 10)),
-        lossPts: (rankGap >= 1 && rankGap <= 5) ? (Number(cfg.lossChallenged) || 0) : (Number(cfg.lossChallenger) || 0),
+        winPts: (gap >= 1 && gap <= 5) ? (Number(cfg.winDiff[gap]) || 10) : (gap < 0 ? (Number(cfg.winDiff.lower) || 6) : (Number(cfg.winDiff[1]) || 10)),
+        lossPts: (gap >= 1 && gap <= 5) ? (Number(cfg.lossChallenged) || 0) : (Number(cfg.lossChallenger) || 0),
         refPts: Number(cfg.refereePoints) || 0
       };
     }
@@ -429,22 +431,26 @@
     // =========================================================================
     // 5. COMPOSANTS UI RÉUTILISABLES
     // =========================================================================
-    function renderEmptyState({ icon, title, desc, actionsHTML }) {
-      return `<main class="p-4 max-w-xl mx-auto"><div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-4"><div class="text-4xl">${icon}</div><h2 class="font-black text-lg">${title}</h2><p class="text-xs text-slate-500">${desc}</p><div class="flex flex-wrap justify-center gap-2.5">${actionsHTML}</div></div></main>`;
-    }
+    const renderEmptyState = ({ icon, title, desc, actionsHTML }) => `
+      <main class="p-4 max-w-xl mx-auto">
+        <div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-4">
+          <div class="text-4xl">${icon}</div>
+          <h2 class="font-black text-lg">${title}</h2>
+          <p class="text-xs text-slate-500">${desc}</p>
+          <div class="flex flex-wrap justify-center gap-2.5">${actionsHTML}</div>
+        </div>
+      </main>`;
 
-    function renderModalShell({ title, subtitle = '', onClose, bodyHTML, maxWidth = 'max-w-md', flexCol = false }) {
-      return `
-        <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-3">
-          <div class="bg-white w-full ${maxWidth} rounded-2xl p-4 space-y-3 animate-pop ${flexCol ? 'max-h-[88vh] flex flex-col' : ''}">
-            <div class="flex justify-between items-center border-b pb-2 shrink-0">
-              <div class="min-w-0 pr-2"><h3 class="font-black text-base">${title}</h3>${subtitle ? `<div class="text-xs text-slate-500 break-words">${subtitle}</div>` : ''}</div>
-              <button onclick="${onClose}" class="w-8 h-8 rounded-full bg-slate-100 font-bold shrink-0">✕</button>
-            </div>
-            ${bodyHTML}
+    const renderModalShell = ({ title, subtitle = '', onClose, bodyHTML, maxWidth = 'max-w-md', flexCol = false }) => `
+      <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-3">
+        <div class="bg-white w-full ${maxWidth} rounded-2xl p-4 space-y-3 animate-pop ${flexCol ? 'max-h-[88vh] flex flex-col' : ''}">
+          <div class="flex justify-between items-center border-b pb-2 shrink-0">
+            <div class="min-w-0 pr-2"><h3 class="font-black text-base">${title}</h3>${subtitle ? `<div class="text-xs text-slate-500 break-words">${subtitle}</div>` : ''}</div>
+            <button onclick="${onClose}" class="w-8 h-8 rounded-full bg-slate-100 font-bold shrink-0">✕</button>
           </div>
-        </div>`;
-    }
+          ${bodyHTML}
+        </div>
+      </div>`;
 
     function renderExcelPreviewModal(activeClass = null) {
       if (!ui.excelImportPreview) return '';
@@ -462,8 +468,7 @@
 
     function renderRubricMatrixHTML(ev, selectedLevels = {}, interactive = false, onSelectFn = '') {
       const headers = ev.levelHeaders || APP_CONFIG.rubricLevels.map(l => l.defaultTitle);
-      const lvlPts = getEvalLevelPointsArray(ev);
-      const totalW = ev.categories.reduce((s, c) => s + (Number(c.weight) || 1), 0);
+      const lvlPts = getEvalLevelPointsArray(ev), totalW = ev.categories.reduce((s, c) => s + (Number(c.weight) || 1), 0);
       return `
         <div class="w-full overflow-x-auto rounded-2xl border border-slate-300 shadow-sm bg-white">
           <table class="rubric-grid w-full min-w-[680px] table-fixed text-xs">
@@ -478,8 +483,7 @@
             </thead>
             <tbody>
               ${ev.categories.map((cat, rIdx) => {
-                const pct = totalW > 0 ? Math.round(((Number(cat.weight) || 1) / totalW) * 100) : 0;
-                const chosen = selectedLevels[cat.id] || 0;
+                const pct = totalW > 0 ? Math.round(((Number(cat.weight) || 1) / totalW) * 100) : 0, chosen = selectedLevels[cat.id] || 0;
                 return `
                   <tr>
                     <td class="rubric-sticky-left border-b border-r border-slate-300 p-2 align-top" style="background:${rIdx % 2 === 0 ? '#e6eef8' : '#dce6f3'}">
@@ -525,22 +529,20 @@
       const ordered = state.appOrder.map(id => MODULES.find(m => m.id === id)).filter(Boolean);
       return `
         <main class="p-4 max-w-4xl mx-auto space-y-3.5">
-          <div class="flex items-center justify-between bg-white/75 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/80 shadow-sm">
+          <div class="flex items-center justify-between bg-white/85 px-3 py-2 rounded-2xl border border-white shadow-sm">
             <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Mes applications (${ordered.length})</span>
             <button onclick="ui.homeReorderMode=!ui.homeReorderMode;render()" class="px-3 py-1.5 rounded-xl text-xs font-extrabold border ${ui.homeReorderMode ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'}">${ui.homeReorderMode ? "✓ Terminer l'ordre" : "⇅ Organiser l'ordre"}</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             ${ordered.map((c, idx) => `
-              <div class="rounded-2xl bg-gradient-to-br ${c.color} backdrop-blur-sm border border-white/20 text-white p-4 shadow-md flex flex-col justify-between min-h-[124px] ${ui.homeReorderMode ? 'ring-2 ring-blue-400/70' : 'active:scale-[0.98] transition'}">
-                <div onclick="${ui.homeReorderMode ? '' : `navTo('${c.id}')`}" class="${ui.homeReorderMode ? '' : 'cursor-pointer'} flex-1 flex flex-col justify-between">
-                  <div class="flex items-start justify-between">
-                    <span class="text-3xl bg-white/15 p-2 rounded-xl">${c.icon}</span>
-                    ${ui.homeReorderMode ? `<div class="flex gap-1.5 bg-black/35 p-1 rounded-xl"><button onclick="if(moveArrayItem(state.appOrder,${idx},-1)){saveState();render()}" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-white/20 disabled:opacity-30 font-black">↑</button><button onclick="if(moveArrayItem(state.appOrder,${idx},1)){saveState();render()}" ${idx === ordered.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-white/20 disabled:opacity-30 font-black">↓</button></div>` : `<span class="text-[11px] font-bold bg-black/25 px-2.5 py-1 rounded-full">${c.badge()}</span>`}
-                  </div>
-                  <div class="mt-3">
-                    <div class="font-black text-lg tracking-wide flex items-center gap-2">${ui.homeReorderMode ? `<span class="text-xs bg-white/20 px-2 py-0.5 rounded-md">#${idx + 1}</span>` : ''}<span>${c.title}</span></div>
-                    <div class="text-xs text-white/90 leading-snug mt-0.5">${c.sub}</div>
-                  </div>
+              <div onclick="${ui.homeReorderMode ? '' : `navTo('${c.id}')`}" class="rounded-2xl bg-gradient-to-br ${c.color} border border-white/20 text-white p-4 shadow-md flex flex-col justify-between min-h-[124px] ${ui.homeReorderMode ? 'ring-2 ring-blue-400/70' : 'cursor-pointer active:scale-[0.98] transition'}">
+                <div class="flex items-start justify-between">
+                  <span class="text-3xl bg-white/15 p-2 rounded-xl">${c.icon}</span>
+                  ${ui.homeReorderMode ? `<div class="flex gap-1.5 bg-black/35 p-1 rounded-xl"><button onclick="if(moveArrayItem(state.appOrder,${idx},-1)){saveState();render()}" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-white/20 disabled:opacity-30 font-black">↑</button><button onclick="if(moveArrayItem(state.appOrder,${idx},1)){saveState();render()}" ${idx === ordered.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-white/20 disabled:opacity-30 font-black">↓</button></div>` : `<span class="text-[11px] font-bold bg-black/25 px-2.5 py-1 rounded-full">${c.badge()}</span>`}
+                </div>
+                <div class="mt-3">
+                  <div class="font-black text-lg tracking-wide flex items-center gap-2">${ui.homeReorderMode ? `<span class="text-xs bg-white/20 px-2 py-0.5 rounded-md">#${idx + 1}</span>` : ''}<span>${c.title}</span></div>
+                  <div class="text-xs text-white/90 leading-snug mt-0.5">${c.sub}</div>
                 </div>
               </div>`).join('')}
           </div>
@@ -555,8 +557,8 @@
         <main class="p-3 max-w-4xl mx-auto space-y-3">
           <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
             <select onchange="state.activeTournamentId=this.value;saveState();render()" class="flex-1 min-w-[160px] bg-slate-100 font-bold text-sm rounded-xl px-3 py-2 border border-slate-200">${state.tournaments.map(t => `<option value="${t.id}" ${t.id === trn.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-            <button onclick="renameItem(trn,'Nom du tournoi :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
-            <button onclick="deleteTournament('${trn.id}')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
+            <button onclick="renameItem(state.tournaments.find(x=>x.id==='${trn.id}'),'Nom du tournoi :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
+            <button onclick="deleteCollectionItem('tournaments','activeTournamentId','${trn.id}','le tournoi')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
             <button onclick="createTournament()" class="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Nouveau</button>
           </div>
           <div class="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
@@ -574,7 +576,7 @@
                 <div><div class="font-bold text-sm">Arbitrage par les équipes</div><div class="text-xs text-slate-500">Les équipes au repos arbitrent</div></div>
                 <button onclick="toggleTrnRef()" class="px-4 py-2 rounded-xl font-bold text-xs ${trn.withReferees ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'}">${trn.withReferees ? 'AVEC ARBITRES' : 'SANS ARBITRE'}</button>
               </div>
-              <div class="space-y-2">${trn.teams.map((tm, idx) => `<div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200"><span class="w-7 h-7 rounded-lg shrink-0 border" style="background:${tm.color};border-color:${tm.border || tm.color}"></span><input type="text" value="${esc(tm.name)}" onchange="if(this.value.trim()){trn.teams[${idx}].name=this.value.trim();saveState()}" class="flex-1 min-w-[120px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-bold" /><div class="flex flex-wrap items-center gap-1">${APP_CONFIG.jerseyColors.map(jc => `<button onclick="updateTeamColor(${idx},'${jc.hex}','${jc.text}','${jc.name}','${jc.border || jc.hex}')" title="${jc.name}" class="h-6 ${jc.name === 'Sans dossard' ? 'px-2 text-[10px] font-extrabold text-slate-800' : 'w-6'} rounded-full border border-slate-300" style="background:${jc.hex}">${jc.name === 'Sans dossard' ? 'Sans dossard' : ''}</button>`).join('')}</div></div>`).join('')}</div>
+              <div class="space-y-2">${trn.teams.map((tm, idx) => `<div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200"><span class="w-7 h-7 rounded-lg shrink-0 border" style="background:${tm.color};border-color:${tm.border || tm.color}"></span><input type="text" value="${esc(tm.name)}" onchange="if(this.value.trim()){state.tournaments.find(x=>x.id==='${trn.id}').teams[${idx}].name=this.value.trim();saveState()}" class="flex-1 min-w-[120px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-bold" /><div class="flex flex-wrap items-center gap-1">${APP_CONFIG.jerseyColors.map(jc => `<button onclick="updateTeamColor(${idx},'${jc.hex}','${jc.text}','${jc.name}','${jc.border || jc.hex}')" title="${jc.name}" class="h-6 ${jc.name === 'Sans dossard' ? 'px-2 text-[10px] font-extrabold text-slate-800' : 'w-6'} rounded-full border border-slate-300" style="background:${jc.hex}">${jc.name === 'Sans dossard' ? 'Sans dossard' : ''}</button>`).join('')}</div></div>`).join('')}</div>
               <button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));ui.trnTab='matches';render()" class="w-full py-3.5 rounded-2xl bg-blue-600 text-white font-black text-sm shadow">⚡ Générer les rotations (${(trn.teams.length * (trn.teams.length - 1)) / 2} matchs)</button>
             </div>` : ''}
           ${ui.trnTab === 'matches' ? (trn.rounds.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center space-y-3 border"><p class="text-sm text-slate-600">Aucune rotation générée.</p><button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));render()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm">Générer maintenant</button></div>` : `<div class="space-y-3">${trn.rounds.map((r, rIdx) => `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex items-center justify-between"><span class="text-xs font-black uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">Rotation ${r.number}</span><span class="text-[11px] text-slate-400">${r.matches.length} terrain(s)</span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${r.matches.map((m, mIdx) => {
@@ -616,11 +618,11 @@
               ${cls.folders.map((f, fIdx) => `
                 <div class="shrink-0 flex items-center rounded-xl border ${folder?.id === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">
                   <button onclick="ui.activeFolderId='${f.id}';render()" class="px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${f.color}"></span>${esc(f.name)}</button>
-                  ${folder?.id === f.id ? `<div class="flex items-center gap-0.5 pr-1.5"><button onclick="if(moveArrayItem(cls.folders,${fIdx},-1)){saveState();render()}" ${fIdx === 0 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">◀</button><button onclick="if(moveArrayItem(cls.folders,${fIdx},1)){saveState();render()}" ${fIdx === cls.folders.length - 1 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">▶</button><button onclick="renameItem(f,'Nom du dossier :')" class="px-1 text-[10px]">✎</button>${cls.folders.length > 1 ? `<button onclick="deleteClassFolder('${f.id}')" class="px-1 text-[10px] text-rose-400 font-black">✕</button>` : ''}</div>` : ''}
+                  ${folder?.id === f.id ? `<div class="flex items-center gap-0.5 pr-1.5"><button onclick="if(moveArrayItem(getActiveClass().folders,${fIdx},-1)){saveState();render()}" ${fIdx === 0 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">◀</button><button onclick="if(moveArrayItem(getActiveClass().folders,${fIdx},1)){saveState();render()}" ${fIdx === cls.folders.length - 1 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">▶</button><button onclick="renameItem(getActiveFolder(getActiveClass()),'Nom du dossier :')" class="px-1 text-[10px]">✎</button>${cls.folders.length > 1 ? `<button onclick="deleteClassFolder('${f.id}')" class="px-1 text-[10px] text-rose-400 font-black">✕</button>` : ''}</div>` : ''}
                 </div>`).join('')}
               <button onclick="createClassFolder()" class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">+ Dossier</button>
             </div>
-            ${gcfg ? `<div class="lg:col-span-3 bg-indigo-50 border border-indigo-200 rounded-xl px-2 py-1.5 flex items-center gap-1.5"><span>🧩</span><select onchange="cls.activeGroupConfigId=this.value;saveState();render()" class="flex-1 min-w-0 bg-white text-indigo-950 font-extrabold text-xs rounded-lg px-2 py-1 border border-indigo-200 truncate">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select><button onclick="createGroupConfig()" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-black text-xs">+</button></div>` : ''}
+            ${gcfg ? `<div class="lg:col-span-3 bg-indigo-50 border border-indigo-200 rounded-xl px-2 py-1.5 flex items-center gap-1.5"><span>🧩</span><select onchange="getActiveClass().activeGroupConfigId=this.value;saveState();render()" class="flex-1 min-w-0 bg-white text-indigo-950 font-extrabold text-xs rounded-lg px-2 py-1 border border-indigo-200 truncate">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select><button onclick="createGroupConfig()" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-black text-xs">+</button></div>` : ''}
           </div>
           <div class="grid grid-cols-5 gap-1 bg-slate-200/80 p-1 rounded-xl">
             <button onclick="ui.clsTab='grades';render()" class="py-1.5 rounded-lg text-xs font-extrabold ${ui.clsTab === 'grades' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600'}">📊 Notes</button>
@@ -748,8 +750,8 @@
         html += `
           <div class="bg-white rounded-2xl p-3 shadow-sm border flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
-              <select onchange="cls.activeGroupConfigId=this.value;saveState();render()" class="min-w-[160px] bg-indigo-50 text-indigo-950 font-extrabold text-xs rounded-xl px-3 py-1.5 border border-indigo-200">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select>
-              <button onclick="renameItem(gcfg,'Nom de la configuration :')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">Renommer</button>
+              <select onchange="getActiveClass().activeGroupConfigId=this.value;saveState();render()" class="min-w-[160px] bg-indigo-50 text-indigo-950 font-extrabold text-xs rounded-xl px-3 py-1.5 border border-indigo-200">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select>
+              <button onclick="renameItem(getActiveGroupConfig(getActiveClass()),'Nom de la configuration :')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">Renommer</button>
               <button onclick="createGroupConfig()" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold">+ Config</button>
               ${cls.groupConfigs.length > 1 ? `<button onclick="deleteGroupConfig('${gcfg.id}')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕</button>` : ''}
             </div>
@@ -774,7 +776,7 @@
               return `
                 <div data-drop-zone="group" data-drop-val="${grp.id}" ondragover="dnd.over(event)" ondragleave="dnd.leave(event)" ondrop="dnd.drop(event,'group','${grp.id}')" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
                   <div class="px-3 py-2 flex items-center justify-between gap-1.5" style="background:${grp.color};color:${grp.text}">
-                    <input type="text" value="${esc(grp.name)}" onchange="if(this.value.trim()){grp.name=this.value.trim();saveState()}" class="font-black text-xs sm:text-sm bg-transparent border-b border-white/30 outline-none flex-1 min-w-0" style="color:${grp.text}" />
+                    <input type="text" value="${esc(grp.name)}" onchange="if(this.value.trim()){getActiveGroupConfig(getActiveClass()).groups.find(x=>x.id==='${grp.id}').name=this.value.trim();saveState()}" class="font-black text-xs sm:text-sm bg-transparent border-b border-white/30 outline-none flex-1 min-w-0" style="color:${grp.text}" />
                     ${evalCols.length && members.length ? `<button onclick="openRubricModalForGroup('${evalCols[0].id}','${grp.id}')" class="px-2 py-0.5 rounded-lg bg-black/25 text-[10px] font-black">🎯 Évaluer</button>` : ''}
                     <span class="px-1.5 py-0.5 rounded-full bg-black/20 text-[10px] font-black">${members.length}${grpRefs.length ? ` · 📣${grpRefs.length}` : ''}</span>
                     ${gcfg.groups.length > 1 ? `<button onclick="deleteGroupItem('${grp.id}')" class="px-1.5 py-0.5 rounded bg-black/20 text-xs font-bold">✕</button>` : ''}
@@ -797,7 +799,7 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             ${allDisps.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border col-span-full">Aucune dispense enregistrée.</div>` : allDisps.map(d => {
               const st = cls.students.find(s => s.id === d.studentId) || { lastName: 'Élève', firstName: 'inconnu' }, info = getDispensationInfo(d);
-              return `<div class="bg-white rounded-2xl p-3 shadow-sm border ${info.active ? 'border-rose-200' : 'border-slate-200 opacity-70'} space-y-2"><div class="flex items-start justify-between gap-2"><div><div class="font-extrabold text-sm">${esc(st.lastName)} ${esc(st.firstName)}</div><div class="text-xs text-slate-500">${esc(d.type)} · ${d.startDate} → ${d.endDate}</div></div><span class="px-2 py-0.5 rounded-lg ${info.active ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'} font-black text-xs">${info.active ? (info.remainingDays === 0 ? 'Dernier jour' : `J-${info.remainingDays}`) : 'Terminée'}</span></div>${info.active ? `<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-rose-500" style="width:${info.pct}%"></div></div>` : ''}${d.adaptation ? `<div class="text-xs bg-amber-50 text-amber-900 px-2.5 py-1 rounded-lg border border-amber-200"><strong>Rôle :</strong> ${esc(d.adaptation)}</div>` : ''}<div class="flex gap-1.5 pt-1">${info.active ? `<button onclick="extendDispensation('${d.id}',7)" class="px-2 py-1 rounded-lg bg-slate-100 text-[11px] font-bold">+7j</button><button onclick="closeDispensation('${d.id}')" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">Clôturer</button>` : ''}<button onclick="cls.dispensations=cls.dispensations.filter(x=>x.id!=='${d.id}');saveState();render()" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[11px] font-bold ml-auto">Supprimer</button></div></div>`;
+              return `<div class="bg-white rounded-2xl p-3 shadow-sm border ${info.active ? 'border-rose-200' : 'border-slate-200 opacity-70'} space-y-2"><div class="flex items-start justify-between gap-2"><div><div class="font-extrabold text-sm">${esc(st.lastName)} ${esc(st.firstName)}</div><div class="text-xs text-slate-500">${esc(d.type)} · ${d.startDate} → ${d.endDate}</div></div><span class="px-2 py-0.5 rounded-lg ${info.active ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'} font-black text-xs">${info.active ? (info.remainingDays === 0 ? 'Dernier jour' : `J-${info.remainingDays}`) : 'Terminée'}</span></div>${info.active ? `<div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-rose-500" style="width:${info.pct}%"></div></div>` : ''}${d.adaptation ? `<div class="text-xs bg-amber-50 text-amber-900 px-2.5 py-1 rounded-lg border border-amber-200"><strong>Rôle :</strong> ${esc(d.adaptation)}</div>` : ''}<div class="flex gap-1.5 pt-1">${info.active ? `<button onclick="extendDispensation('${d.id}',7)" class="px-2 py-1 rounded-lg bg-slate-100 text-[11px] font-bold">+7j</button><button onclick="closeDispensation('${d.id}')" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">Clôturer</button>` : ''}<button onclick="getActiveClass().dispensations=getActiveClass().dispensations.filter(x=>x.id!=='${d.id}');saveState();render()" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[11px] font-bold ml-auto">Supprimer</button></div></div>`;
             }).join('')}
           </div>`;
       }
@@ -895,20 +897,20 @@
                   <div class="flex gap-2"><button onclick="ui.previewEvalId='${ev.id}';ui.editingEvalId=null;render()" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-extrabold">👁️ Aperçu</button><button onclick="quickExportEvalToClass('${ev.id}',true)" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Élève</button></div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-6 gap-2">
-                  <input type="text" value="${esc(ev.title)}" onchange="if(this.value.trim()){ev.title=this.value.trim();saveState()}" class="sm:col-span-5 font-black text-base p-2 rounded-xl bg-slate-50 border" />
+                  <input type="text" value="${esc(ev.title)}" onchange="if(this.value.trim()){state.evaluations.find(x=>x.id==='${ev.id}').title=this.value.trim();saveState()}" class="sm:col-span-5 font-black text-base p-2 rounded-xl bg-slate-50 border" />
                   <div class="flex items-center gap-1 bg-slate-50 border rounded-xl px-2"><span class="text-xs font-bold text-slate-400">Note /</span><input type="number" value="${ev.maxScore}" min="1" onchange="evMaxScoreChange('${ev.id}',this.value)" class="w-full font-black text-base text-center py-2 bg-transparent outline-none" /></div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   ${APP_CONFIG.rubricLevels.map((l, i) => `
                     <div class="p-2.5 rounded-xl space-y-1.5" style="background:${l.headerBg};color:${l.headerText}">
                       <div class="flex items-center justify-between gap-1"><span class="text-[11px] font-black">${l.code}</span><div class="flex items-center gap-1 bg-white/95 text-slate-900 rounded-lg px-1.5 py-0.5 shadow-sm"><span class="text-[10px] font-bold text-slate-500">Pts :</span><input type="number" step="1" min="0" value="${lvlPts[i]}" onchange="evLevelPointsChange('${ev.id}',${i},this.value)" class="w-10 text-center font-black text-xs bg-transparent outline-none" /><div class="flex flex-col leading-none border-l border-slate-200 pl-1"><button type="button" onclick="stepEvalLevelPoints('${ev.id}',${i},1)" class="text-[9px] font-black text-slate-700 leading-none py-0.5">▲</button><button type="button" onclick="stepEvalLevelPoints('${ev.id}',${i},-1)" class="text-[9px] font-black text-slate-700 leading-none py-0.5">▼</button></div></div></div>
-                      <input type="text" value="${esc(headers[i] || l.defaultTitle)}" onchange="ev.levelHeaders[${i}]=this.value;saveState()" class="w-full bg-white/90 text-slate-900 font-extrabold text-xs px-2 py-1 rounded-lg" />
+                      <input type="text" value="${esc(headers[i] || l.defaultTitle)}" onchange="state.evaluations.find(x=>x.id==='${ev.id}').levelHeaders[${i}]=this.value;saveState()" class="w-full bg-white/90 text-slate-900 font-extrabold text-xs px-2 py-1 rounded-lg" />
                     </div>`).join('')}
                 </div>
               </div>
               ${ev.categories.map((cat, idx) => {
                 const pct = totalW > 0 ? Math.round(((Number(cat.weight) || 1) / totalW) * 100) : 0;
-                return `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex flex-wrap items-start gap-2 bg-slate-100 p-2.5 rounded-xl"><div class="flex-1 min-w-[220px] grid grid-cols-1 md:grid-cols-2 gap-2"><input type="text" value="${esc(cat.name)}" onchange="evCatChange('${ev.id}',${idx},'name',this.value)" class="font-extrabold text-xs sm:text-sm p-2 rounded-lg bg-white border" /><input type="text" value="${esc(cat.subtitle || '')}" placeholder="Sous-titre / AFC..." onchange="evCatChange('${ev.id}',${idx},'subtitle',this.value)" class="text-xs p-2 rounded-lg bg-white border" /></div><div class="flex items-center gap-1.5"><div><div class="text-[10px] font-bold text-slate-500">Poids (${pct}%)</div><input type="number" value="${cat.weight}" min="1" onchange="evCatChange('${ev.id}',${idx},'weight',this.value)" class="w-16 text-center font-black text-sm p-1.5 rounded-lg bg-white border" /></div><button onclick="if(ev.categories.length>1){ev.categories.splice(${idx},1);saveState();render()}" class="mt-4 px-2.5 py-2 rounded-lg bg-red-50 text-red-600 font-bold text-xs">✕</button></div></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${APP_CONFIG.rubricLevels.map((l, n) => `<div class="rounded-xl border-2 p-2 space-y-1.5" style="border-color:${l.headerBg};background:${l.cellActiveBg}40"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-black" style="background:${l.headerBg};color:${l.headerText}">${l.code} (${lvlPts[n]}p)</span><input type="text" placeholder="Titre court..." value="${esc(cat.titles?.[n] || '')}" onchange="ev.categories[${idx}].titles[${n}]=this.value;saveState()" class="w-full text-xs font-black uppercase px-2 py-1 rounded-lg bg-white border" /></div><textarea rows="3" onchange="ev.categories[${idx}].desc[${n}]=this.value;saveState()" class="w-full text-xs p-2 rounded-lg bg-white border">${esc(cat.desc?.[n] || '')}</textarea></div>`).join('')}</div></div>`;
+                return `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex flex-wrap items-start gap-2 bg-slate-100 p-2.5 rounded-xl"><div class="flex-1 min-w-[220px] grid grid-cols-1 md:grid-cols-2 gap-2"><input type="text" value="${esc(cat.name)}" onchange="evCatChange('${ev.id}',${idx},'name',this.value)" class="font-extrabold text-xs sm:text-sm p-2 rounded-lg bg-white border" /><input type="text" value="${esc(cat.subtitle || '')}" placeholder="Sous-titre / AFC..." onchange="evCatChange('${ev.id}',${idx},'subtitle',this.value)" class="text-xs p-2 rounded-lg bg-white border" /></div><div class="flex items-center gap-1.5"><div><div class="text-[10px] font-bold text-slate-500">Poids (${pct}%)</div><input type="number" value="${cat.weight}" min="1" onchange="evCatChange('${ev.id}',${idx},'weight',this.value)" class="w-16 text-center font-black text-sm p-1.5 rounded-lg bg-white border" /></div><button onclick="const e=state.evaluations.find(x=>x.id==='${ev.id}');if(e&&e.categories.length>1){e.categories.splice(${idx},1);saveState();render()}" class="mt-4 px-2.5 py-2 rounded-lg bg-red-50 text-red-600 font-bold text-xs">✕</button></div></div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">${APP_CONFIG.rubricLevels.map((l, n) => `<div class="rounded-xl border-2 p-2 space-y-1.5" style="border-color:${l.headerBg};background:${l.cellActiveBg}40"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-black" style="background:${l.headerBg};color:${l.headerText}">${l.code} (${lvlPts[n]}p)</span><input type="text" placeholder="Titre court..." value="${esc(cat.titles?.[n] || '')}" onchange="state.evaluations.find(x=>x.id==='${ev.id}').categories[${idx}].titles[${n}]=this.value;saveState()" class="w-full text-xs font-black uppercase px-2 py-1 rounded-lg bg-white border" /></div><textarea rows="3" onchange="state.evaluations.find(x=>x.id==='${ev.id}').categories[${idx}].desc[${n}]=this.value;saveState()" class="w-full text-xs p-2 rounded-lg bg-white border">${esc(cat.desc?.[n] || '')}</textarea></div>`).join('')}</div></div>`;
               }).join('')}
               <button onclick="evAddCat('${ev.id}')" class="w-full py-3 rounded-2xl bg-amber-500 text-white font-black text-xs shadow">+ Ajouter critère</button>
             </main>`;
@@ -930,7 +932,7 @@
             ${curFld ? `<div class="flex items-center gap-1 shrink-0"><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${curFld}'),'Nouveau nom :')" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="deleteEvalFolder('${curFld}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div>` : ''}
           </div>
           <div class="grid grid-cols-2 gap-2"><button onclick="createEvalFolder()" class="py-2.5 px-3 rounded-xl bg-white border font-bold text-xs">+ Sous-dossier</button><button onclick="createEvaluation()" class="py-2.5 px-3 rounded-xl bg-amber-500 text-white font-bold text-xs">+ Nouvelle grille critériée</button></div>
-          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map((sf, idx) => `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><span class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</span></button><div class="flex items-center gap-1 shrink-0"><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button><button onclick="renameItem(sf,'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`).join('')}</div></div>` : ''}
+          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map((sf, idx) => `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><span class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</span></button><div class="flex items-center gap-1 shrink-0"><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${sf.id}'),'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`).join('')}</div></div>` : ''}
           ${!subFolders.length && !evalsHere.length ? `<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-3"><div class="text-4xl">🎯</div><h3 class="font-black text-base">Aucune grille d'évaluation ici</h3><p class="text-xs text-slate-500">Crée des dossiers par activité ou niveau, puis construis tes grilles critériées N1–N4.</p></div>` : ''}
           <div class="space-y-1.5">
             ${evalsHere.length ? `<div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Grilles d'évaluation (${evalsHere.length})</div>` : ''}
@@ -942,28 +944,81 @@
         </main>`;
     }
 
+    function renderAtpSetupModal() {
+      if (!ui.atpSetupModal) return '';
+      const setup = ui.atpSetupModal, cls = setup.classId ? state.classes.find(c => c.id === setup.classId) : null;
+      const gradeCols = cls ? cls.folders.flatMap(f => f.columns.filter(col => col.type !== 'custom').map(col => ({ id: `${f.id}::${col.id}`, label: `${f.name} — ${col.title} (/${col.max})` }))) : [];
+      const total = setup.items.length;
+
+      return renderModalShell({
+        title: setup.mode === 'launch' ? '📊 Classement initial & Points de départ' : '📊 Réorganiser le classement initial',
+        subtitle: 'Le dernier démarre avec 50 pts, puis +5 pts par rang en remontant vers le 1er.',
+        onClose: 'ui.atpSetupModal=null;render()', maxWidth: 'max-w-xl', flexCol: true,
+        bodyHTML: `
+          <div class="bg-slate-50 p-2.5 rounded-xl border flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+            <span class="font-extrabold text-slate-500">Tri rapide :</span>
+            <button type="button" onclick="sortAtpSetupItems('alpha')" class="px-2.5 py-1 rounded-lg bg-white border font-bold hover:bg-slate-100">🔤 Prénom A→Z</button>
+            <button type="button" onclick="sortAtpSetupItems('reverse')" class="px-2.5 py-1 rounded-lg bg-white border font-bold hover:bg-slate-100">⇅ Inverser</button>
+            ${cls && gradeCols.length ? `<select onchange="if(this.value){sortAtpSetupItems('grade',this.value);this.value='';}" class="bg-purple-50 text-purple-900 border border-purple-200 rounded-lg px-2 py-1 font-extrabold cursor-pointer"><option value="">📈 Trier selon une note...</option>${gradeCols.map(gc => `<option value="${gc.id}">${esc(gc.label)}</option>`).join('')}</select>` : ''}
+          </div>
+          <div class="flex-1 overflow-y-auto border rounded-xl divide-y divide-slate-100 bg-white">
+            ${setup.items.map((it, idx) => {
+              const pts = computeAtpInitialPoints(idx, total);
+              return `<div class="px-3 py-2 flex items-center justify-between gap-2 ${idx === 0 ? 'bg-amber-50/60' : ''}"><div class="flex items-center gap-2.5 min-w-0"><span class="w-7 h-7 rounded-lg ${idx === 0 ? 'bg-amber-400 text-slate-950' : idx === total - 1 ? 'bg-slate-200 text-slate-700' : 'bg-purple-100 text-purple-900'} font-black text-xs flex items-center justify-center shrink-0">#${idx + 1}</span><span class="font-extrabold text-sm truncate">${esc(it.firstName)}</span></div><div class="flex items-center gap-1.5 shrink-0"><span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-black text-xs">${pts} pts</span><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},-1))render()" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↑</button><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},1))render()" ${idx === total - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↓</button></div></div>`;
+            }).join('')}
+          </div>
+          <div class="flex gap-2 shrink-0 pt-1">
+            <button type="button" onclick="ui.atpSetupModal=null;render()" class="px-4 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Annuler</button>
+            <button type="button" onclick="confirmAtpSetup()" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-sm shadow">🚀 Valider et démarrer (${computeAtpInitialPoints(0, total)} → 50 pts)</button>
+          </div>`
+      });
+    }
+
     function renderAtp() {
       const atp = getActiveAtp(), qClassId = ui.atpQuickClassId || state.classes[0]?.id || '';
       const quickLaunch = state.classes.length ? `<div class="bg-purple-950 text-white rounded-2xl p-3.5 shadow-md space-y-2.5"><div class="text-[11px] font-extrabold uppercase text-purple-300">⚡ Lancement express depuis une classe</div><div class="flex flex-wrap items-center gap-2"><select onchange="ui.atpQuickClassId=this.value;render()" class="flex-1 min-w-[140px] bg-purple-900 text-white font-extrabold text-xs rounded-xl px-3 py-2.5 border border-purple-700">${state.classes.map(c => `<option value="${c.id}" ${c.id === qClassId ? 'selected' : ''}>${esc(c.name)} (${c.students.length} él.)</option>`).join('')}</select><button onclick="launchAtpFromClass('${qClassId}')" class="px-3.5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs">🚀 Lancer le tournoi ATP</button></div></div>` : '';
-      if (!atp) return `<main class="p-4 max-w-xl mx-auto space-y-3">${quickLaunch}<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-4"><div class="text-4xl">🎾</div><h2 class="font-black text-lg">Aucun circuit ATP créé</h2><p class="text-xs text-slate-500">Défis top 5, points dynamiques et valorisation de l'arbitrage autonome par les élèves.</p><button onclick="createAtpTournament()" class="px-5 py-3 rounded-xl bg-purple-600 text-white font-black text-sm shadow">+ Créer un circuit ATP</button></div></main>`;
+      if (!atp) return `<main class="p-4 max-w-xl mx-auto space-y-3">${quickLaunch}<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-4"><div class="text-4xl">🎾</div><h2 class="font-black text-lg">Aucun circuit ATP créé</h2><p class="text-xs text-slate-500">Défis top 5, points dynamiques et valorisation de l'arbitrage autonome par les élèves.</p><button onclick="createAtpTournament()" class="px-5 py-3 rounded-xl bg-purple-600 text-white font-black text-sm shadow">+ Créer un circuit ATP</button></div>${renderAtpSetupModal()}</main>`;
       sortAtpPlayers(atp);
       const linked = atp.classId ? state.classes.find(c => c.id === atp.classId) : null;
-      let modals = '';
+      let modals = renderAtpSetupModal();
+
+      if (ui.atpEditScorePlayerId) {
+        const ep = atp.players.find(x => x.id === ui.atpEditScorePlayerId);
+        if (ep) {
+          modals += renderModalShell({
+            title: `✏️ Modifier le score — ${esc(getAtpPlayerDisplayName(atp, ep))}`,
+            subtitle: `Score actuel : ${ep.points} pts (Rang #${atp.players.indexOf(ep) + 1})`,
+            onClose: 'ui.atpEditScorePlayerId=null;render()', maxWidth: 'max-w-sm',
+            bodyHTML: `
+              <div class="space-y-3">
+                <div class="flex items-center justify-center gap-2">
+                  <button type="button" onclick="$('atp-manual-score-input').value=Math.max(0,(Number($('atp-manual-score-input').value)||0)-5)" class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 font-black text-xs border border-rose-200">-5</button>
+                  <button type="button" onclick="$('atp-manual-score-input').value=Math.max(0,(Number($('atp-manual-score-input').value)||0)-1)" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-800 font-black text-xs">-1</button>
+                  <input type="number" id="atp-manual-score-input" value="${ep.points}" class="w-24 text-center font-black text-2xl py-2 rounded-xl border-2 border-purple-400 bg-purple-50/40" />
+                  <button type="button" onclick="$('atp-manual-score-input').value=(Number($('atp-manual-score-input').value)||0)+1" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-800 font-black text-xs">+1</button>
+                  <button type="button" onclick="$('atp-manual-score-input').value=(Number($('atp-manual-score-input').value)||0)+5" class="px-3 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs border border-emerald-200">+5</button>
+                </div>
+                <button type="button" onclick="saveAtpManualScore('${ep.id}')" class="w-full py-3 rounded-xl bg-purple-600 text-white font-black text-sm shadow">Enregistrer le nouveau score</button>
+              </div>`
+          });
+        }
+      }
+
       if (ui.atpTargetHints) {
         const p = atp.players.find(x => x.id === ui.atpTargetHints), targets = getChallengeablePlayers(atp, ui.atpTargetHints);
-        if (p) modals += renderModalShell({ title: `Défis pour ${esc(p.name)}`, onClose: 'ui.atpTargetHints=null;render()', bodyHTML: `<div class="space-y-2">${targets.map(t => `<div class="p-3 rounded-xl bg-purple-50 border border-purple-200 flex justify-between items-center"><span class="font-black text-purple-900">#${t.rank} ${esc(t.player.name)} (+${t.diff})</span><span class="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-black text-xs">+${atp.config.winDiff[t.diff]} pts</span></div>`).join('')}</div>` });
+        if (p) modals += renderModalShell({ title: `Défis pour ${esc(getAtpPlayerDisplayName(atp, p))}`, onClose: 'ui.atpTargetHints=null;render()', bodyHTML: `<div class="space-y-2">${targets.map(t => `<div class="p-3 rounded-xl bg-purple-50 border border-purple-200 flex justify-between items-center"><span class="font-black text-purple-900">#${t.rank} ${esc(getAtpPlayerDisplayName(atp, t.player))} (+${t.diff})</span><span class="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-black text-xs">+${atp.config.winDiff[t.diff]} pts</span></div>`).join('')}</div>` });
       }
       if (ui.atpRefModal) {
         const prev = (ui.atpRefId && ui.atpWinnerId && ui.atpLoserId) ? previewAtpMatchPoints(atp, ui.atpRefId, ui.atpWinnerId, ui.atpLoserId) : null;
-        modals += renderModalShell({ title: "📣 J'ai arbitré un match", onClose: 'ui.atpRefModal=false;render()', bodyHTML: `<select onchange="ui.atpRefId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-amber-300 bg-amber-50 font-extrabold text-sm"><option value="">-- 1. Arbitre (+${atp.config.refereePoints} pts) --</option>${atp.players.map(p => `<option value="${p.id}" ${ui.atpRefId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><select onchange="ui.atpWinnerId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-emerald-300 bg-emerald-50 font-extrabold text-sm"><option value="">-- 2. GAGNANT --</option>${atp.players.filter(p => p.id !== ui.atpRefId).map(p => `<option value="${p.id}" ${ui.atpWinnerId === p.id ? 'selected' : ''}>#${atp.players.indexOf(p) + 1} ${esc(p.name)}</option>`).join('')}</select><select onchange="ui.atpLoserId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-rose-300 bg-rose-50 font-extrabold text-sm"><option value="">-- 3. PERDANT --</option>${atp.players.filter(p => p.id !== ui.atpRefId && p.id !== ui.atpWinnerId).map(p => `<option value="${p.id}" ${ui.atpLoserId === p.id ? 'selected' : ''}>#${atp.players.indexOf(p) + 1} ${esc(p.name)}</option>`).join('')}</select>${prev ? `<div class="bg-slate-900 text-white p-3 rounded-xl text-xs space-y-1"><div class="flex justify-between"><span>🏆 Gagnant :</span><strong class="text-emerald-400">+${prev.winPts} pts</strong></div><div class="flex justify-between"><span>🤝 Perdant :</span><strong class="text-sky-400">+${prev.lossPts} pts</strong></div><div class="flex justify-between"><span>📣 Arbitre :</span><strong class="text-amber-400">+${prev.refPts} pts</strong></div></div><button onclick="submitAtpMatch()" class="w-full py-3.5 rounded-xl bg-purple-600 text-white font-black text-sm">Valider le match</button>` : ''}` });
+        modals += renderModalShell({ title: "📣 J'ai arbitré un match", onClose: 'ui.atpRefModal=false;render()', bodyHTML: `<select onchange="ui.atpRefId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-amber-300 bg-amber-50 font-extrabold text-sm"><option value="">-- 1. Arbitre (+${atp.config.refereePoints} pts) --</option>${atp.players.map(p => `<option value="${p.id}" ${ui.atpRefId === p.id ? 'selected' : ''}>${esc(getAtpPlayerDisplayName(atp, p))}</option>`).join('')}</select><select onchange="ui.atpWinnerId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-emerald-300 bg-emerald-50 font-extrabold text-sm"><option value="">-- 2. GAGNANT --</option>${atp.players.filter(p => p.id !== ui.atpRefId).map(p => `<option value="${p.id}" ${ui.atpWinnerId === p.id ? 'selected' : ''}>#${atp.players.indexOf(p) + 1} ${esc(getAtpPlayerDisplayName(atp, p))}</option>`).join('')}</select><select onchange="ui.atpLoserId=this.value;render()" class="w-full p-3 rounded-xl border-2 border-rose-300 bg-rose-50 font-extrabold text-sm"><option value="">-- 3. PERDANT --</option>${atp.players.filter(p => p.id !== ui.atpRefId && p.id !== ui.atpWinnerId).map(p => `<option value="${p.id}" ${ui.atpLoserId === p.id ? 'selected' : ''}>#${atp.players.indexOf(p) + 1} ${esc(getAtpPlayerDisplayName(atp, p))}</option>`).join('')}</select>${prev ? `<div class="bg-slate-900 text-white p-3 rounded-xl text-xs space-y-1"><div class="flex justify-between"><span>🏆 Gagnant :</span><strong class="text-emerald-400">+${prev.winPts} pts</strong></div><div class="flex justify-between"><span>🤝 Perdant :</span><strong class="text-sky-400">+${prev.lossPts} pts</strong></div><div class="flex justify-between"><span>📣 Arbitre :</span><strong class="text-amber-400">+${prev.refPts} pts</strong></div></div><button onclick="submitAtpMatch()" class="w-full py-3.5 rounded-xl bg-purple-600 text-white font-black text-sm">Valider le match</button>` : ''}` });
       }
       return `
         <main class="p-3 max-w-4xl mx-auto space-y-3">
           ${quickLaunch}
           <div class="bg-white rounded-2xl p-3 shadow-sm border flex flex-wrap items-center gap-2">
             <select onchange="state.activeAtpId=this.value;saveState();render()" class="flex-1 min-w-[150px] bg-slate-100 font-bold text-sm rounded-xl px-3 py-2 border">${state.atpTournaments.map(t => `<option value="${t.id}" ${t.id === atp.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-            <button onclick="renameItem(atp,'Nouveau nom du circuit :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
-            <button onclick="deleteAtpTournament('${atp.id}')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
+            <button onclick="renameItem(getActiveAtp(),'Nouveau nom du circuit :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
+            <button onclick="deleteCollectionItem('atpTournaments','activeAtpId','${atp.id}','le circuit')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
             ${linked ? `<button onclick="launchAtpFromClass('${linked.id}')" class="px-3 py-2 rounded-xl bg-purple-100 text-purple-800 text-xs font-bold">🔄 Sync ${esc(linked.name)}</button>` : `<button onclick="importClassToAtp()" class="px-3 py-2 rounded-xl bg-purple-100 text-purple-800 text-xs font-bold">+ Importer classe</button>`}
             <button onclick="createAtpTournament()" class="px-3 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold">+ Circuit</button>
           </div>
@@ -973,12 +1028,20 @@
             <button onclick="ui.atpTab='config';render()" class="py-2 rounded-xl text-xs font-extrabold ${ui.atpTab === 'config' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600'}">⚙️ Barème</button>
             <button onclick="ui.atpTab='history';render()" class="py-2 rounded-xl text-xs font-extrabold ${ui.atpTab === 'history' ? 'bg-white text-purple-700 shadow-sm' : 'text-slate-600'}">📜 Matchs (${atp.matches.length})</button>
           </div>
-          ${ui.atpTab === 'ranking' ? (atp.players.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun joueur dans ce circuit. Importe une classe ou ajoute des joueurs dans <strong>⚙️ Barème</strong>.</div>` : `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-100">${atp.players.map((p, idx) => {
+          ${ui.atpTab === 'ranking' ? (atp.players.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun joueur dans ce circuit. Importe une classe ou ajoute des joueurs dans <strong>⚙️ Barème</strong>.</div>` : `
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border shadow-sm text-xs">
+              <span class="text-slate-500 font-semibold">Touche le score d'un élève pour le modifier manuellement</span>
+              <button onclick="openAtpSetupForExisting('${atp.id}')" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-900 font-extrabold hover:bg-purple-200">📊 Classement initial (50 pts +5)</button>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-100">${atp.players.map((p, idx) => {
             const rank = idx + 1, diff = p.prevRank ? p.prevRank - rank : 0, targets = getChallengeablePlayers(atp, p.id);
-            return `<div class="p-3 bg-white flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-xl ${rank === 1 ? 'bg-amber-400' : rank === 2 ? 'bg-slate-300' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-100'} font-black text-sm flex items-center justify-center shrink-0">${rank}</div><div class="truncate"><div class="font-extrabold text-sm truncate">${esc(p.name)} ${diff > 0 ? `<span class="text-[10px] text-emerald-600">▲${diff}</span>` : diff < 0 ? `<span class="text-[10px] text-rose-500">▼${Math.abs(diff)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${p.wins}V · ${p.losses}D · ${p.refs} arb.</div></div></div><div class="flex items-center gap-2 shrink-0">${targets.length ? `<button onclick="ui.atpTargetHints='${p.id}';render()" class="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-bold">Défis (${targets.length})</button>` : ''}<div class="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-black text-sm">${p.points} pts</div></div></div>`;
+            return `<div class="p-3 bg-white flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-xl ${rank === 1 ? 'bg-amber-400' : rank === 2 ? 'bg-slate-300' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-100'} font-black text-sm flex items-center justify-center shrink-0">${rank}</div><div class="truncate"><div class="font-extrabold text-sm truncate">${esc(getAtpPlayerDisplayName(atp, p))} ${diff > 0 ? `<span class="text-[10px] text-emerald-600">▲${diff}</span>` : diff < 0 ? `<span class="text-[10px] text-rose-500">▼${Math.abs(diff)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${p.wins}V · ${p.losses}D · ${p.refs} arb.</div></div></div><div class="flex items-center gap-1.5 shrink-0">${targets.length ? `<button onclick="ui.atpTargetHints='${p.id}';render()" class="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-bold">Défis (${targets.length})</button>` : ''}<button type="button" onclick="ui.atpEditScorePlayerId='${p.id}';render()" title="Modifier le score manuellement" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-purple-700 active:scale-95 text-white font-black text-sm flex items-center gap-1.5 transition"><span>${p.points} pts</span><span class="text-[10px] opacity-75">✎</span></button></div></div>`;
           }).join('')}</div>`) : ''}
-          ${ui.atpTab === 'config' ? `<div class="bg-white rounded-2xl p-4 shadow-sm border space-y-4 text-xs"><div class="grid grid-cols-2 gap-2.5">${[1, 2, 3, 4, 5].map(g => `<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire +${g} place(s)</span><input type="number" value="${atp.config.winDiff[g]}" onchange="atp.config.winDiff[${g}]=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div>`).join('')}<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire favori</span><input type="number" value="${atp.config.winDiff.lower}" onchange="atp.config.winDiff.lower=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défieur</span><input type="number" value="${atp.config.lossChallenger}" onchange="atp.config.lossChallenger=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défié</span><input type="number" value="${atp.config.lossChallenged}" onchange="atp.config.lossChallenged=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex justify-between items-center col-span-2"><span class="font-extrabold text-amber-900">📣 Prime arbitre</span><input type="number" value="${atp.config.refereePoints}" onchange="atp.config.refereePoints=Number(this.value)||0;saveState()" class="w-16 text-center font-black p-1.5 rounded-lg bg-white border border-amber-300" /></div></div><div class="flex gap-2"><button onclick="addAtpPlayerManual()" class="flex-1 py-2.5 rounded-xl bg-slate-100 font-bold">+ Ajouter joueur</button><button onclick="resetAtpPoints()" class="py-2.5 px-3 rounded-xl bg-red-50 text-red-600 font-bold">RAZ Points</button></div></div>` : ''}
-          ${ui.atpTab === 'history' ? `<div class="space-y-2">${atp.matches.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun match arbitré pour le moment.</div>` : atp.matches.map((m, idx) => `<div class="bg-white rounded-2xl p-3 shadow-sm border flex items-center justify-between text-xs"><div><div class="font-extrabold">🏆 ${esc(m.winnerName)} (+${m.winPts}) bat ${esc(m.loserName)} (+${m.lossPts})</div><div class="text-slate-500">📣 ${esc(m.refName)} (+${m.refPts}) · ${m.time}</div></div>${idx === 0 ? `<button onclick="undoLastAtpMatch()" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold">Annuler</button>` : ''}</div>`).join('')}</div>` : ''}
+          ${ui.atpTab === 'config' ? `<div class="bg-white rounded-2xl p-4 shadow-sm border space-y-4 text-xs"><div class="grid grid-cols-2 gap-2.5">${[1, 2, 3, 4, 5].map(g => `<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire +${g} place(s)</span><input type="number" value="${atp.config.winDiff[g]}" onchange="getActiveAtp().config.winDiff[${g}]=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div>`).join('')}<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire favori</span><input type="number" value="${atp.config.winDiff.lower}" onchange="getActiveAtp().config.winDiff.lower=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défieur</span><input type="number" value="${atp.config.lossChallenger}" onchange="getActiveAtp().config.lossChallenger=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défié</span><input type="number" value="${atp.config.lossChallenged}" onchange="getActiveAtp().config.lossChallenged=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex justify-between items-center col-span-2"><span class="font-extrabold text-amber-900">📣 Prime arbitre</span><input type="number" value="${atp.config.refereePoints}" onchange="getActiveAtp().config.refereePoints=Number(this.value)||0;saveState()" class="w-16 text-center font-black p-1.5 rounded-lg bg-white border border-amber-300" /></div></div><div class="flex flex-wrap gap-2"><button onclick="addAtpPlayerManual()" class="flex-1 py-2.5 rounded-xl bg-slate-100 font-bold">+ Ajouter joueur</button><button onclick="openAtpSetupForExisting('${atp.id}')" class="py-2.5 px-3 rounded-xl bg-purple-100 text-purple-900 font-bold">📊 Classement initial</button><button onclick="resetAtpPoints()" class="py-2.5 px-3 rounded-xl bg-red-50 text-red-600 font-bold">RAZ 50 pts</button></div></div>` : ''}
+          ${ui.atpTab === 'history' ? `<div class="space-y-2">${atp.matches.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun match arbitré pour le moment.</div>` : atp.matches.map((m, idx) => {
+            const nameOf = (id, fallback) => { const obj = atp.players.find(p => p.id === id); return obj ? getAtpPlayerDisplayName(atp, obj) : extractFirstNameOnly(fallback); };
+            return `<div class="bg-white rounded-2xl p-3 shadow-sm border flex items-center justify-between text-xs"><div><div class="font-extrabold">🏆 ${esc(nameOf(m.winnerId, m.winnerName))} (+${m.winPts}) bat ${esc(nameOf(m.loserId, m.loserName))} (+${m.lossPts})</div><div class="text-slate-500">📣 ${esc(nameOf(m.refId, m.refName))} (+${m.refPts}) · ${m.time}</div></div>${idx === 0 ? `<button onclick="undoLastAtpMatch()" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold">Annuler</button>` : ''}</div>`;
+          }).join('')}</div>` : ''}
           ${modals}
         </main>`;
     }
@@ -991,7 +1054,7 @@
             <div class="grid grid-cols-3 gap-2"><button onclick="allChronosAction('start')" class="py-2.5 rounded-xl bg-emerald-600 font-black text-xs">▶ TOUT LANCER</button><button onclick="allChronosAction('pause')" class="py-2.5 rounded-xl bg-amber-500 font-black text-xs">⏸ TOUT PAUSE</button><button onclick="allChronosAction('reset')" class="py-2.5 rounded-xl bg-slate-700 font-black text-xs">↺ TOUT ZÉRO</button></div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            ${state.timers.map(t => `<div class="bg-white rounded-2xl p-3.5 shadow-sm border-2 ${t.alerted ? 'timer-done bg-red-50' : 'border-slate-200'} space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-2 flex-1 min-w-0"><span class="w-3 h-3 rounded-full shrink-0" style="background:${t.color}"></span><input type="text" value="${esc(t.label)}" onchange="if(this.value.trim()){t.label=this.value.trim();saveState()}" class="font-extrabold text-sm bg-transparent outline-none truncate w-full" /></div><div class="flex items-center gap-1"><button onclick="toggleChronoMode('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold ${t.mode === 'chrono' ? 'bg-blue-100 text-blue-800' : 'bg-orange-100 text-orange-800'}">${t.mode === 'chrono' ? 'Chrono' : 'Minuteur'}</button>${state.timers.length > 1 ? `<button onclick="state.timers=state.timers.filter(x=>x.id!=='${t.id}');saveState();render()" class="text-slate-400 px-1.5 text-xs font-bold">✕</button>` : ''}</div></div><div id="timer-val-${t.id}" class="text-center font-mono font-black text-4xl py-2 rounded-xl bg-slate-950 text-white">${formatMs(getTimerCurrentMs(t))}</div>${t.mode === 'timer' && !t.running ? `<div class="flex gap-1 justify-center">${[30, 45, 60, 120, 300, 600].map(s => `<button onclick="setTimerPreset('${t.id}',${s * 1000})" class="px-2 py-1 rounded-lg text-[11px] font-bold ${t.durationMs === s * 1000 ? 'bg-orange-500 text-white' : 'bg-slate-100'}">${s < 60 ? s + 's' : (s / 60) + 'm'}</button>`).join('')}</div>` : ''}<div class="grid grid-cols-3 gap-1.5"><button onclick="toggleSingleChrono('${t.id}')" class="py-2.5 rounded-xl font-black text-xs text-white ${t.running ? 'bg-amber-500' : 'bg-emerald-600'}">${t.running ? '⏸ Pause' : '▶ Départ'}</button>${t.mode === 'chrono' ? `<button onclick="lapSingleChrono('${t.id}')" class="py-2.5 rounded-xl bg-blue-50 text-blue-700 font-extrabold text-xs border border-blue-200">🏁 Tour (${t.laps.length})</button>` : `<button onclick="customTimerInput('${t.id}')" class="py-2.5 rounded-xl bg-slate-100 font-bold text-xs">⏱ Réglage</button>`}<button onclick="resetSingleChrono('${t.id}')" class="py-2.5 rounded-xl bg-slate-100 font-bold text-xs">↺ Zéro</button></div>${t.laps.length ? `<div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t">${t.laps.map((l, i) => `<span class="shrink-0 text-[11px] font-mono bg-slate-100 px-2 py-0.5 rounded font-bold">T${i + 1}: ${formatMs(l)}</span>`).join('')}</div>` : ''}</div>`).join('')}
+            ${state.timers.map(t => `<div class="bg-white rounded-2xl p-3.5 shadow-sm border-2 ${t.alerted ? 'timer-done bg-red-50' : 'border-slate-200'} space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-2 flex-1 min-w-0"><span class="w-3 h-3 rounded-full shrink-0" style="background:${t.color}"></span><input type="text" value="${esc(t.label)}" onchange="if(this.value.trim()){state.timers.find(x=>x.id==='${t.id}').label=this.value.trim();saveState()}" class="font-extrabold text-sm bg-transparent outline-none truncate w-full" /></div><div class="flex items-center gap-1"><button onclick="toggleChronoMode('${t.id}')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold ${t.mode === 'chrono' ? 'bg-blue-100 text-blue-800' : 'bg-orange-100 text-orange-800'}">${t.mode === 'chrono' ? 'Chrono' : 'Minuteur'}</button>${state.timers.length > 1 ? `<button onclick="state.timers=state.timers.filter(x=>x.id!=='${t.id}');saveState();render()" class="text-slate-400 px-1.5 text-xs font-bold">✕</button>` : ''}</div></div><div id="timer-val-${t.id}" class="text-center font-mono font-black text-4xl py-2 rounded-xl bg-slate-950 text-white">${formatMs(getTimerCurrentMs(t))}</div>${t.mode === 'timer' && !t.running ? `<div class="flex gap-1 justify-center">${[30, 45, 60, 120, 300, 600].map(s => `<button onclick="setTimerPreset('${t.id}',${s * 1000})" class="px-2 py-1 rounded-lg text-[11px] font-bold ${t.durationMs === s * 1000 ? 'bg-orange-500 text-white' : 'bg-slate-100'}">${s < 60 ? s + 's' : (s / 60) + 'm'}</button>`).join('')}</div>` : ''}<div class="grid grid-cols-3 gap-1.5"><button onclick="toggleSingleChrono('${t.id}')" class="py-2.5 rounded-xl font-black text-xs text-white ${t.running ? 'bg-amber-500' : 'bg-emerald-600'}">${t.running ? '⏸ Pause' : '▶ Départ'}</button>${t.mode === 'chrono' ? `<button onclick="lapSingleChrono('${t.id}')" class="py-2.5 rounded-xl bg-blue-50 text-blue-700 font-extrabold text-xs border border-blue-200">🏁 Tour (${t.laps.length})</button>` : `<button onclick="customTimerInput('${t.id}')" class="py-2.5 rounded-xl bg-slate-100 font-bold text-xs">⏱ Réglage</button>`}<button onclick="resetSingleChrono('${t.id}')" class="py-2.5 rounded-xl bg-slate-100 font-bold text-xs">↺ Zéro</button></div>${t.laps.length ? `<div class="flex gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t">${t.laps.map((l, i) => `<span class="shrink-0 text-[11px] font-mono bg-slate-100 px-2 py-0.5 rounded font-bold">T${i + 1}: ${formatMs(l)}</span>`).join('')}</div>` : ''}</div>`).join('')}
           </div>
           ${ui.chronoReportModal ? renderModalShell({ title: '📊 Relevé des temps', onClose: 'ui.chronoReportModal=false;render()', bodyHTML: `<div class="divide-y text-sm">${state.timers.map(t => `<div class="py-2 flex justify-between"><span class="font-bold">${esc(t.label)}</span><span class="font-mono font-black text-blue-600">${formatMs(getTimerCurrentMs(t))}</span></div>`).join('')}</div>` }) : ''}
         </main>`;
@@ -1005,8 +1068,8 @@
         <main class="p-3 max-w-3xl mx-auto space-y-3">
           <div class="bg-white rounded-2xl p-3 shadow-sm border flex flex-wrap items-center gap-2">
             <select onchange="state.activeRandomListId=this.value;ui.rndExcluded=[];ui.rndWinner=null;saveState();render()" class="flex-1 min-w-[150px] bg-slate-100 font-bold text-sm rounded-xl px-3 py-2 border">${state.randomLists.map(l => `<option value="${l.id}" ${l.id === list.id ? 'selected' : ''}>${esc(l.name)} (${l.items.length})</option>`).join('')}</select>
-            <button onclick="renameItem(list,'Nouveau nom de la liste :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
-            <button onclick="deleteRandomList('${list.id}')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
+            <button onclick="renameItem(state.randomLists.find(x=>x.id==='${list.id}'),'Nouveau nom de la liste :')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">✎ Renommer</button>
+            <button onclick="deleteCollectionItem('randomLists','activeRandomListId','${list.id}','la liste')" class="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕ Supprimer</button>
             ${state.classes.length ? `<button onclick="importClassToRandom()" class="px-3 py-2 rounded-xl bg-cyan-100 text-cyan-800 text-xs font-bold">+ Élèves classe</button>` : ''}
             <button onclick="createRandomList()" class="px-3 py-2 rounded-xl bg-cyan-600 text-white text-xs font-bold">+ Liste</button>
           </div>
@@ -1019,7 +1082,7 @@
             ${ui.rndMode === 'wheel' ? `<div class="relative flex items-center justify-center"><div class="absolute -top-2 z-10 text-2xl">🔻</div><canvas id="wheel-canvas" width="320" height="320" class="max-w-full"></canvas></div>` : `<div class="w-full space-y-1.5 max-h-[260px] overflow-y-auto">${avail.map((it, i) => `<div class="px-4 py-2.5 rounded-xl font-extrabold text-sm ${ui.rndHighlightIdx === i ? 'bg-cyan-600 text-white scale-[1.02]' : 'bg-slate-50 border'}">${esc(it)}</div>`).join('')}</div>`}
             <div class="flex w-full gap-2"><button onclick="spinRandomizer()" ${ui.rndSpinning || !avail.length ? 'disabled' : ''} class="flex-1 py-4 rounded-2xl bg-cyan-600 disabled:opacity-40 text-white font-black text-base shadow-md">${ui.rndSpinning ? 'Tirage...' : `🎲 TIRAGE (${avail.length})`}</button>${ui.rndExcluded.length ? `<button onclick="ui.rndExcluded=[];ui.rndWinner=null;render()" class="px-4 rounded-2xl bg-slate-200 font-bold text-xs">Remettre tout</button>` : ''}</div>
           </div>
-          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-2.5"><div class="flex justify-between items-center"><span class="text-xs font-extrabold text-slate-600 uppercase">Éléments (${list.items.length})</span><button onclick="addRandomItem()" class="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">+ Ajouter</button></div><div class="flex flex-wrap gap-1.5">${list.items.map((it, i) => `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">${esc(it)}<button onclick="if(list.items.length>1){list.items.splice(${i},1);ui.rndExcluded=[];saveState();render()}" class="text-red-500 font-black">×</button></span>`).join('')}</div></div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-2.5"><div class="flex justify-between items-center"><span class="text-xs font-extrabold text-slate-600 uppercase">Éléments (${list.items.length})</span><button onclick="addRandomItem()" class="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">+ Ajouter</button></div><div class="flex flex-wrap gap-1.5">${list.items.map((it, i) => `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">${esc(it)}<button onclick="const l=state.randomLists.find(x=>x.id==='${list.id}');if(l&&l.items.length>1){l.items.splice(${i},1);ui.rndExcluded=[];saveState();render()}" class="text-red-500 font-black">×</button></span>`).join('')}</div></div>
         </main>`;
     }
 
@@ -1058,8 +1121,8 @@
       const dayLabels = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
       const card = (ev) => {
         const cat = state.agendaCategories.find(c => c.id === ev.categoryId), cls = ev.classId ? state.classes.find(c => c.id === ev.classId) : null;
-        const bg = ev.color || cat?.defaultColor || '#059669', isYellow = ['#eab308', '#facc15', '#f59e0b', '#fbbf24'].includes(bg.toLowerCase());
-        return `<div onclick="openAgendaModal('${ev.id}')" class="rounded-xl p-2.5 ${isYellow ? 'text-slate-950 border border-amber-500/50' : 'text-white'} shadow-sm cursor-pointer space-y-1" style="background:${bg}"><div class="flex items-center justify-between text-[11px] font-black"><span>${ev.startTime === '00:00' && ev.endTime === '23:59' ? '☀️ Journée' : `🕒 ${ev.startTime} - ${ev.endTime}`}</span>${cat ? `<span class="px-2 py-0.5 rounded-full ${isYellow ? 'bg-black/15 text-slate-950' : 'bg-black/25'} text-[10px] truncate max-w-[140px]">${esc(cat.name)}</span>` : ''}</div><div class="font-extrabold text-sm">${cls ? `[${esc(cls.name)}] ` : ''}${esc(ev.title)}</div>${ev.location ? `<div class="text-[11px] opacity-90">📍 ${esc(ev.location)}</div>` : ''}</div>`;
+        const bg = ev.color || cat?.defaultColor || '#059669', light = isLightHex(bg);
+        return `<div onclick="openAgendaModal('${ev.id}')" class="rounded-xl p-2.5 ${light ? 'text-slate-950 border border-amber-500/50' : 'text-white'} shadow-sm cursor-pointer space-y-1" style="background:${bg}"><div class="flex items-center justify-between text-[11px] font-black"><span>${ev.startTime === '00:00' && ev.endTime === '23:59' ? '☀️ Journée' : `🕒 ${ev.startTime} - ${ev.endTime}`}</span>${cat ? `<span class="px-2 py-0.5 rounded-full ${light ? 'bg-black/15 text-slate-950' : 'bg-black/25'} text-[10px] truncate max-w-[140px]">${esc(cat.name)}</span>` : ''}</div><div class="font-extrabold text-sm">${cls ? `[${esc(cls.name)}] ` : ''}${esc(ev.title)}</div>${ev.location ? `<div class="text-[11px] opacity-90">📍 ${esc(ev.location)}</div>` : ''}</div>`;
       };
 
       let html = `
@@ -1069,8 +1132,8 @@
             <div class="flex gap-1.5"><button onclick="ui.agCourseBuilderModal=true;render()" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">⚡ Planifier cours</button><button onclick="openAgendaModal(null)" class="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">+ Événement</button></div>
           </div>
           ${ui.agTab !== 'categories' ? `<div class="bg-white rounded-2xl p-2.5 shadow-sm border space-y-1.5"><div class="flex justify-between items-center px-1"><span class="text-[10px] font-black uppercase text-slate-400">Jalons rapides <span class="font-semibold normal-case">(cliquer ou glisser sur un jour)</span></span><button onclick="ui.agTab='categories';render()" class="text-[11px] font-bold text-blue-600 underline">Personnaliser</button></div><div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">${state.agendaCategories.flatMap(cat => (cat.presets || []).map(p => {
-            const isYellow = ['#eab308', '#facc15', '#f59e0b', '#fbbf24'].includes((cat.defaultColor || '').toLowerCase());
-            return `<button type="button" draggable="true" ondragstart="dnd.dragStart(event,{kind:'agenda',catId:'${cat.id}',title:'${esc(p)}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'agenda',catId:'${cat.id}',title:'${esc(p)}',label:'+ ${esc(p)}',color:'${cat.defaultColor}'})" onclick="handleAgendaPresetTrigger('${cat.id}','${esc(p)}',ui.agSelectedDate)" style="background:${cat.defaultColor}" class="shrink-0 px-2.5 py-1.5 rounded-xl ${isYellow ? 'text-slate-950 border border-amber-500' : 'text-white'} font-extrabold text-xs shadow-sm cursor-grab">+ ${esc(p)}</button>`;
+            const light = isLightHex(cat.defaultColor);
+            return `<button type="button" draggable="true" ondragstart="dnd.dragStart(event,{kind:'agenda',catId:'${cat.id}',title:'${esc(p)}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'agenda',catId:'${cat.id}',title:'${esc(p)}',label:'+ ${esc(p)}',color:'${cat.defaultColor}'})" onclick="handleAgendaPresetTrigger('${cat.id}','${esc(p)}',ui.agSelectedDate)" style="background:${cat.defaultColor}" class="shrink-0 px-2.5 py-1.5 rounded-xl ${light ? 'text-slate-950 border border-amber-500' : 'text-white'} font-extrabold text-xs shadow-sm cursor-grab">+ ${esc(p)}</button>`;
           })).join('')}</div></div>` : ''}
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="grid grid-cols-3 gap-1 bg-slate-200/80 p-1 rounded-2xl flex-1 min-w-[230px]">
@@ -1091,8 +1154,8 @@
         html += `<div class="bg-white rounded-2xl p-3.5 shadow-sm border space-y-2.5"><div class="font-black text-sm capitalize">${formatFrenchDate(ui.agSelectedDate)} (${evs.length})</div><div class="space-y-2">${evs.length === 0 ? `<div class="text-xs text-slate-400 text-center py-6">Aucun événement prévu.</div>` : evs.map(card).join('')}</div></div>`;
       } else {
         html += `<div class="bg-white rounded-2xl p-3.5 shadow-sm border flex justify-between items-center"><span class="font-extrabold text-sm">Catégories & jalons</span><button onclick="createAgendaCategory()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Nouvelle catégorie</button></div><div class="space-y-2.5">${state.agendaCategories.map(cat => {
-          const isYellow = ['#eab308', '#facc15', '#f59e0b', '#fbbf24'].includes((cat.defaultColor || '').toLowerCase());
-          return `<div class="bg-white rounded-2xl p-3.5 shadow-sm border space-y-2.5"><div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full" style="background:${cat.defaultColor}"></span><input type="text" value="${esc(cat.name)}" onchange="if(this.value.trim()){cat.name=this.value.trim();saveState()}" class="flex-1 font-extrabold text-sm bg-slate-50 px-2.5 py-1.5 rounded-xl border" />${!cat.isCourseCat && !cat.isHolidayCat ? `<button onclick="state.agendaCategories=state.agendaCategories.filter(c=>c.id!=='${cat.id}');saveState();render()" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕</button>` : ''}</div><div class="flex flex-wrap gap-1.5 items-center">${(cat.presets || []).map((p, idx) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl ${isYellow ? 'text-slate-950 border border-amber-500' : 'text-white'} text-xs font-bold" style="background:${cat.defaultColor}">${esc(p)}<button onclick="cat.presets.splice(${idx},1);saveState();render()">×</button></span>`).join('')}<button onclick="addAgendaPreset('${cat.id}')" class="px-2.5 py-1 rounded-xl bg-slate-100 text-xs font-extrabold">+ Jalon</button></div></div>`;
+          const light = isLightHex(cat.defaultColor);
+          return `<div class="bg-white rounded-2xl p-3.5 shadow-sm border space-y-2.5"><div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full" style="background:${cat.defaultColor}"></span><input type="text" value="${esc(cat.name)}" onchange="if(this.value.trim()){state.agendaCategories.find(x=>x.id==='${cat.id}').name=this.value.trim();saveState()}" class="flex-1 font-extrabold text-sm bg-slate-50 px-2.5 py-1.5 rounded-xl border" />${!cat.isCourseCat && !cat.isHolidayCat ? `<button onclick="state.agendaCategories=state.agendaCategories.filter(c=>c.id!=='${cat.id}');saveState();render()" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕</button>` : ''}</div><div class="flex flex-wrap gap-1.5 items-center">${(cat.presets || []).map((p, idx) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl ${light ? 'text-slate-950 border border-amber-500' : 'text-white'} text-xs font-bold" style="background:${cat.defaultColor}">${esc(p)}<button onclick="state.agendaCategories.find(x=>x.id==='${cat.id}').presets.splice(${idx},1);saveState();render()">×</button></span>`).join('')}<button onclick="addAgendaPreset('${cat.id}')" class="px-2.5 py-1 rounded-xl bg-slate-100 text-xs font-extrabold">+ Jalon</button></div></div>`;
         }).join('')}</div>`;
       }
       html += `</main>`;
@@ -1146,8 +1209,7 @@
       if (!root) return;
       document.body.classList.toggle('view-subpage', ui.view !== 'home');
       const mod = MODULES.find(m => m.id === ui.view);
-      const body = ui.view === 'sync' ? renderSync() : (mod ? mod.render() : renderHome());
-      root.innerHTML = renderTopBar() + body;
+      root.innerHTML = renderTopBar() + (ui.view === 'sync' ? renderSync() : (mod ? mod.render() : renderHome()));
       if (ui.view === 'aleatoire' && ui.rndMode === 'wheel') drawWheelCanvas();
       if (ui.view === 'plaquette') drawCoachCanvas();
     }
@@ -1160,6 +1222,13 @@
       if (!obj) return;
       const n = prompt(msg, obj[prop]);
       if (n?.trim()) { obj[prop] = n.trim(); saveState(); render(); }
+    }
+    function deleteCollectionItem(listKey, activeKey, id, label) {
+      const item = state[listKey].find(x => x.id === id);
+      if (!item || !confirm(`Supprimer ${label} "${item.name}" ?`)) return;
+      state[listKey] = state[listKey].filter(x => x.id !== id);
+      if (state[activeKey] === id) state[activeKey] = state[listKey][0]?.id || '';
+      saveState(); render();
     }
     function moveScopedItem(arr, predicate, id, dir) {
       const scoped = arr.filter(predicate);
@@ -1177,13 +1246,6 @@
       const t = { id: 'trn_' + uid(), name: name.trim(), courts: 2, withReferees: true, teams: [0, 1, 2, 3].map(i => ({ id: 'tm_' + uid(), name: APP_CONFIG.jerseyColors[i].name, color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text, border: APP_CONFIG.jerseyColors[i].border || APP_CONFIG.jerseyColors[i].hex })), rounds: [] };
       generateTournamentRounds(t); state.tournaments.push(t); state.activeTournamentId = t.id; ui.trnTab = 'config'; saveState(); render();
     }
-    function deleteTournament(id) {
-      const t = state.tournaments.find(x => x.id === id);
-      if (!t || !confirm(`Supprimer le tournoi "${t.name}" ?`)) return;
-      state.tournaments = state.tournaments.filter(x => x.id !== id);
-      if (state.activeTournamentId === id) state.activeTournamentId = state.tournaments[0]?.id || '';
-      saveState(); render();
-    }
     function changeTeamCount(d) {
       const t = state.tournaments.find(x => x.id === state.activeTournamentId);
       if (!t || t.teams.length + d < 3 || t.teams.length + d > 8) return;
@@ -1195,9 +1257,8 @@
     function toggleTrnRef() { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.withReferees = !t.withReferees; generateTournamentRounds(t); render(); } }
     function updateTeamColor(i, h, tx, nm, bd) {
       const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (!t) return;
-      const isDef = APP_CONFIG.jerseyColors.some(j => j.name === t.teams[i].name);
+      if (nm && APP_CONFIG.jerseyColors.some(j => j.name === t.teams[i].name)) t.teams[i].name = nm;
       t.teams[i].color = h; t.teams[i].text = tx; t.teams[i].border = bd || h;
-      if (nm && isDef) t.teams[i].name = nm;
       saveState(); render();
     }
     function setMatchScore(rI, mI, side, val) { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.rounds[rI].matches[mI][side === 1 ? 's1' : 's2'] = val === '' ? null : Number(val); saveState(); } }
@@ -1255,7 +1316,10 @@
       if (f.attendance) Object.keys(f.attendance).forEach(k => { if (k.endsWith('_' + dateStr)) delete f.attendance[k]; });
       saveState(); render();
     }
-    function setStudentGrade(cId, sId, val) { const c = getActiveFolder(getActiveClass())?.columns.find(x => x.id === cId); if (c) { c.values[sId] = val === '' ? '' : Number(val); saveState(); render(); } }
+    function setStudentGrade(cId, sId, val) {
+      const c = getActiveFolder(getActiveClass())?.columns.find(x => x.id === cId);
+      if (c) { c.values[sId] = val === '' ? '' : Number(val); saveState(); }
+    }
     function addAttendanceDate() { const f = getActiveFolder(getActiveClass()), d = prompt('Date (AAAA-MM-JJ) :', todayISO()); if (f && d && !f.attendanceDates.includes(d)) { f.attendanceDates.push(d); f.attendanceDates.sort(); saveState(); render(); } }
     function cycleAttendance(sId, d) {
       const c = getActiveClass(), f = getActiveFolder(c), order = ['P', 'R', 'A', 'D'], k = sId + '_' + d;
@@ -1266,11 +1330,13 @@
 
     function propagateStudentUpdate(cls, studentId, oldFullName, newLast, newFirst) {
       const st = cls.students.find(s => s.id === studentId); if (!st) return;
+      const oldFirstName = st.firstName;
       st.lastName = newLast.trim().toUpperCase(); st.firstName = newFirst.trim();
-      const newFull = `${st.lastName} ${st.firstName}`.trim();
+      const newFull = `${st.lastName} ${st.firstName}`.trim(), newFirstDisplay = st.firstName || st.lastName;
+      const matchName = (n) => n === oldFullName || n === oldFirstName;
       state.atpTournaments.forEach(atp => {
-        atp.players.forEach(p => { if (p.studentId === studentId || p.name === oldFullName) { p.studentId = studentId; p.name = newFull; } });
-        atp.matches.forEach(m => { if (m.refName === oldFullName) m.refName = newFull; if (m.winnerName === oldFullName) m.winnerName = newFull; if (m.loserName === oldFullName) m.loserName = newFull; });
+        atp.players.forEach(p => { if (p.studentId === studentId || matchName(p.name)) { p.studentId = studentId; p.firstName = p.name = newFirstDisplay; } });
+        atp.matches.forEach(m => { ['refName', 'winnerName', 'loserName'].forEach(k => { if (matchName(m[k])) m[k] = newFirstDisplay; }); });
       });
       state.randomLists.forEach(rl => { if (rl.classId === cls.id || rl.name === 'Élèves - ' + cls.name) rl.items = rl.items.map(it => it === oldFullName ? newFull : it); });
     }
@@ -1486,434 +1552,673 @@
     }
 
     // ATP
+    const defaultAtpConfig = () => ({ winDiff: { 1: 10, 2: 12, 3: 15, 4: 18, 5: 22, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 5 });
+
     function launchAtpFromClass(cId) {
-      const c = state.classes.find(x => x.id === cId) || state.classes[0]; if (!c || !c.students.length) return alert('Cette classe ne contient aucun élève.');
-      let atp = state.atpTournaments.find(a => a.classId === c.id);
-      if (!atp) {
-        atp = { id: 'atp_' + uid(), classId: c.id, name: 'Circuit ATP - ' + c.name, config: { winDiff: { 1: 10, 2: 12, 3: 15, 4: 18, 5: 22, lower: 6 }, lossChallenger: 1, lossChallenged: 2, refereePoints: 5 }, players: c.students.map(s => ({ id: 'ap_' + uid(), studentId: s.id, name: `${s.lastName} ${s.firstName}`.trim(), points: 100, wins: 0, losses: 0, refs: 0, prevRank: 0 })), matches: [] };
-        state.atpTournaments.push(atp);
-      } else {
-        const ids = new Set(atp.players.map(p => p.studentId));
-        c.students.forEach(s => { if (!ids.has(s.id)) atp.players.push({ id: 'ap_' + uid(), studentId: s.id, name: `${s.lastName} ${s.firstName}`.trim(), points: 100, wins: 0, losses: 0, refs: 0, prevRank: 0 }); });
-      }
-      state.activeAtpId = atp.id; ui.atpTab = 'ranking'; saveState(); render();
+      const c = state.classes.find(x => x.id === cId) || state.classes[0];
+      if (!c || !c.students.length) return alert('Cette classe ne contient aucun élève.');
+      const existing = state.atpTournaments.find(a => a.classId === c.id);
+      const existingOrder = existing ? [...existing.players].sort((a, b) => b.points - a.points) : [];
+      const items = c.students.map(s => {
+        const prevIdx = existingOrder.findIndex(p => p.studentId === s.id);
+        return { studentId: s.id, firstName: (s.firstName || s.lastName || '').trim(), orderHint: prevIdx !== -1 ? prevIdx : 9999 };
+      });
+      if (existing) items.sort((a, b) => a.orderHint - b.orderHint || a.firstName.localeCompare(b.firstName, 'fr'));
+      ui.atpSetupModal = { mode: 'launch', classId: c.id, atpId: existing ? existing.id : null, items };
+      render();
     }
-    function createAtpTournament() { const n = prompt('Nom du circuit ATP :'); if (n?.trim()) { const a = { id: 'atp_' + uid(), name: n.trim(), config: { winDiff: { 1: 10, 2: 12, 3: 15, 4: 18, 5: 22, lower: 6 }, lossChallenger: 1, lossChallenged: 2, refereePoints: 5 }, players: [], matches: [] }; state.atpTournaments.push(a); state.activeAtpId = a.id; saveState(); render(); } }
-    function deleteAtpTournament(id) { const a = state.atpTournaments.find(x => x.id === id); if (a && confirm(`Supprimer "${a.name}" ?`)) { state.atpTournaments = state.atpTournaments.filter(x => x.id !== id); if (state.activeAtpId === id) state.activeAtpId = state.atpTournaments[0]?.id || ''; saveState(); render(); } }
-    function importClassToAtp() { const a = getActiveAtp(), c = getActiveClass(); if (a && c) { a.classId = c.id; const ex = new Set(a.players.map(p => p.name)); c.students.forEach(s => { const nm = `${s.lastName} ${s.firstName}`.trim(); if (!ex.has(nm)) a.players.push({ id: 'ap_' + uid(), studentId: s.id, name: nm, points: 100, wins: 0, losses: 0, refs: 0, prevRank: 0 }); }); saveState(); render(); } }
-    function addAtpPlayerManual() { const a = getActiveAtp(), n = prompt('Nom :'); if (a && n?.trim()) { a.players.push({ id: 'ap_' + uid(), name: n.trim(), points: 100, wins: 0, losses: 0, refs: 0, prevRank: 0 }); saveState(); render(); } }
-    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre à 100 pts ?')) { a.players.forEach(p => { p.points = 100; p.wins = 0; p.losses = 0; p.refs = 0; p.prevRank = 0; }); a.matches = []; saveState(); render(); } }
+    function openAtpSetupForExisting(atpId) {
+      const atp = state.atpTournaments.find(a => a.id === atpId);
+      if (!atp || !atp.players.length) return alert('Ajoute d’abord des joueurs.');
+      sortAtpPlayers(atp);
+      ui.atpSetupModal = { mode: 'reorder', classId: atp.classId || null, atpId: atp.id, items: atp.players.map(p => ({ playerId: p.id, studentId: p.studentId || null, firstName: getAtpPlayerDisplayName(atp, p) })) };
+      render();
+    }
+    function sortAtpSetupItems(criteria, param = '') {
+      const setup = ui.atpSetupModal; if (!setup) return;
+      if (criteria === 'alpha') setup.items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
+      else if (criteria === 'reverse') setup.items.reverse();
+      else if (criteria === 'grade' && setup.classId && param) {
+        const [fId, colId] = param.split('::');
+        const col = state.classes.find(c => c.id === setup.classId)?.folders.find(f => f.id === fId)?.columns.find(c => c.id === colId);
+        if (col) {
+          setup.items.sort((a, b) => {
+            const va = col.values[a.studentId] !== undefined && col.values[a.studentId] !== '' ? Number(col.values[a.studentId]) : -1;
+            const vb = col.values[b.studentId] !== undefined && col.values[b.studentId] !== '' ? Number(col.values[b.studentId]) : -1;
+            return vb - va || a.firstName.localeCompare(b.firstName, 'fr');
+          });
+        }
+      }
+      render();
+    }
+    function confirmAtpSetup() {
+      const setup = ui.atpSetupModal; if (!setup) return;
+      const total = setup.items.length;
+      if (setup.mode === 'launch' && setup.classId) {
+        const c = state.classes.find(x => x.id === setup.classId);
+        if (!c) { ui.atpSetupModal = null; return render(); }
+        let atp = setup.atpId ? state.atpTournaments.find(a => a.id === setup.atpId) : null;
+        if (!atp) {
+          atp = { id: 'atp_' + uid(), classId: c.id, name: 'Circuit ATP - ' + c.name, config: defaultAtpConfig(), players: [], matches: [] };
+          state.atpTournaments.push(atp);
+        }
+        const prevMap = new Map(atp.players.map(p => [p.studentId, p]));
+        atp.players = setup.items.map((it, idx) => {
+          const pts = computeAtpInitialPoints(idx, total), prev = prevMap.get(it.studentId);
+          return { id: prev?.id || ('ap_' + uid()), studentId: it.studentId, firstName: it.firstName, name: it.firstName, points: pts, wins: prev?.wins || 0, losses: prev?.losses || 0, refs: prev?.refs || 0, prevRank: idx + 1 };
+        });
+        state.activeAtpId = atp.id;
+      } else if (setup.mode === 'reorder' && setup.atpId) {
+        const atp = state.atpTournaments.find(a => a.id === setup.atpId);
+        if (atp) {
+          const byId = new Map(atp.players.map(p => [p.id, p]));
+          atp.players = setup.items.map((it, idx) => {
+            const p = byId.get(it.playerId);
+            if (!p) return null;
+            p.firstName = p.name = it.firstName; p.points = computeAtpInitialPoints(idx, total); p.prevRank = idx + 1;
+            return p;
+          }).filter(Boolean);
+        }
+      }
+      ui.atpSetupModal = null; ui.atpTab = 'ranking'; saveState(); render();
+    }
+    function saveAtpManualScore(playerId) {
+      const atp = getActiveAtp(); if (!atp) return;
+      const p = atp.players.find(x => x.id === playerId);
+      if (p) {
+        sortAtpPlayers(atp);
+        atp.players.forEach((pl, i) => pl.prevRank = i + 1);
+        p.points = Math.max(0, Math.round(Number($('atp-manual-score-input')?.value) || 0));
+        sortAtpPlayers(atp);
+      }
+      ui.atpEditScorePlayerId = null; saveState(); render();
+    }
+    function createAtpTournament() {
+      const n = prompt('Nom du circuit ATP :', 'Circuit ATP EPS');
+      if (n?.trim()) { const a = { id: 'atp_' + uid(), classId: null, name: n.trim(), config: defaultAtpConfig(), players: [], matches: [] }; state.atpTournaments.push(a); state.activeAtpId = a.id; saveState(); render(); }
+    }
+    function importClassToAtp() {
+      const a = getActiveAtp(); if (!a || !state.classes.length) return;
+      const c = state.classes.length === 1 ? state.classes[0] : state.classes[Math.max(0, Number(prompt('Numéro de classe :\n' + state.classes.map((x, i) => `${i + 1}. ${x.name}`).join('\n'), '1')) - 1)];
+      if (c) { a.classId = c.id; launchAtpFromClass(c.id); }
+    }
+    function addAtpPlayerManual() {
+      const a = getActiveAtp(), n = a ? prompt('Prénom du joueur :') : null;
+      if (n?.trim()) { const fn = extractFirstNameOnly(n.trim()); a.players.push({ id: 'ap_' + uid(), firstName: fn, name: fn, points: 50, wins: 0, losses: 0, refs: 0, prevRank: a.players.length + 1 }); saveState(); render(); }
+    }
+    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre tous les scores à 50 pts ?')) { a.players.forEach(p => { p.points = 50; p.wins = 0; p.losses = 0; p.refs = 0; }); a.matches = []; saveState(); render(); } }
     function submitAtpMatch() {
-      const a = getActiveAtp(); if (!a) return;
+      const a = getActiveAtp(); if (!a || !ui.atpRefId || !ui.atpWinnerId || !ui.atpLoserId) return;
       sortAtpPlayers(a); a.players.forEach((p, i) => p.prevRank = i + 1);
-      const ref = a.players.find(p => p.id === ui.atpRefId), w = a.players.find(p => p.id === ui.atpWinnerId), l = a.players.find(p => p.id === ui.atpLoserId);
-      const calc = previewAtpMatchPoints(a, ref.id, w.id, l.id);
-      w.points += calc.winPts; w.wins++; l.points += calc.lossPts; l.losses++; ref.points += calc.refPts; ref.refs++;
-      a.matches.unshift({ id: uid(), time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), refId: ref.id, refName: ref.name, refPts: calc.refPts, winnerId: w.id, winnerName: w.name, winPts: calc.winPts, loserId: l.id, loserName: l.name, lossPts: calc.lossPts });
+      const calc = previewAtpMatchPoints(a, ui.atpRefId, ui.atpWinnerId, ui.atpLoserId);
+      const r = a.players.find(p => p.id === ui.atpRefId), w = a.players.find(p => p.id === ui.atpWinnerId), l = a.players.find(p => p.id === ui.atpLoserId);
+      w.points += calc.winPts; w.wins++; l.points += calc.lossPts; l.losses++; r.points += calc.refPts; r.refs++;
+      const wName = getAtpPlayerDisplayName(a, w), lName = getAtpPlayerDisplayName(a, l), rName = getAtpPlayerDisplayName(a, r);
+      a.matches.unshift({ id: 'am_' + uid(), time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), refId: r.id, refName: rName, winnerId: w.id, winnerName: wName, loserId: l.id, loserName: lName, winPts: calc.winPts, lossPts: calc.lossPts, refPts: calc.refPts });
       ui.atpRefModal = false; saveState(); render();
     }
     function undoLastAtpMatch() {
       const a = getActiveAtp(), m = a?.matches.shift(); if (!m) return;
-      const w = a.players.find(p => p.id === m.winnerId), l = a.players.find(p => p.id === m.loserId), r = a.players.find(p => p.id === m.refId);
-      if (w) { w.points -= m.winPts; w.wins--; } if (l) { l.points -= m.lossPts; l.losses--; } if (r) { r.points -= m.refPts; r.refs--; }
+      const r = a.players.find(p => p.id === m.refId), w = a.players.find(p => p.id === m.winnerId), l = a.players.find(p => p.id === m.loserId);
+      if (w) { w.points -= m.winPts; w.wins = Math.max(0, w.wins - 1); } if (l) { l.points -= m.lossPts; l.losses = Math.max(0, l.losses - 1); } if (r) { r.points -= m.refPts; r.refs = Math.max(0, r.refs - 1); }
       saveState(); render();
     }
 
-    // Agenda
-    const getWeekDates = (anchorISO, count = 6) => { const d = new Date(anchorISO + 'T00:00:00'), day = d.getDay(), mon = new Date(d); mon.setDate(d.getDate() + (day === 0 ? -6 : 1 - day)); return Array.from({ length: count }, (_, i) => addDaysISO(mon.toISOString().slice(0, 10), i)); };
-    const formatFrenchDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-    function openAgendaModal(evId = null, prefillDate = null) {
-      ui.agEditingEventId = evId;
-      if (evId) { const e = state.agendaEvents.find(x => x.id === evId); ui.agFormColor = e?.color || '#059669'; }
-      else { ui.agPrefillCatId = state.agendaCategories[0]?.id || ''; ui.agPrefillTitle = ''; ui.agFormColor = state.agendaCategories[0]?.defaultColor || '#059669'; if (prefillDate) ui.agSelectedDate = prefillDate; }
-      ui.agModalOpen = true; render();
+    // Multi-Chrono
+    function playBeep(freq = 880, dur = 0.25) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+        o.start(); o.stop(ctx.currentTime + dur);
+      } catch (e) {}
     }
-    function handleAgendaPresetTrigger(catId, title, dateStr = null) {
-      const targetDate = dateStr || ui.agSelectedDate || todayISO(), cat = state.agendaCategories.find(c => c.id === catId);
-      if (cat?.id === 'acat_vacances' || cat?.isHolidayCat || String(title || '').trim().toLowerCase() === 'vacances scolaires') {
-        ui.agHolidayStartDate = targetDate; ui.agHolidayEndDate = addDaysISO(targetDate, 13); ui.agHolidayModalOpen = true; return render();
-      }
-      ui.agEditingEventId = null; ui.agPrefillCatId = catId; ui.agPrefillTitle = title; ui.agFormColor = cat?.defaultColor || '#059669';
-      if (dateStr) ui.agSelectedDate = dateStr;
-      ui.agModalOpen = true; render();
+    function formatMs(ms) {
+      const a = Math.max(0, Math.floor(ms)), m = Math.floor(a / 60000), s = Math.floor((a % 60000) / 1000), d = Math.floor((a % 1000) / 100);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${d}`;
     }
-    function saveHolidaySpan() {
-      const start = ui.agHolidayStartDate, end = ui.agHolidayEndDate;
-      if (!start || !end || end < start) return alert('Vérifie les dates de début et de fin.');
-      const holCat = state.agendaCategories.find(c => c.id === 'acat_vacances' || c.isHolidayCat) || state.agendaCategories[0];
-      let cur = start, count = 0;
-      while (cur <= end && count < 120) {
-        state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: holCat?.id || 'acat_vacances', title: 'Vacances scolaires', classId: '', date: cur, startTime: '00:00', endTime: '23:59', location: '', color: holCat?.defaultColor || '#eab308' });
-        cur = addDaysISO(cur, 1); count++;
-      }
-      ui.agHolidayModalOpen = false; ui.agSelectedDate = start; saveState(); render();
+    function getTimerCurrentMs(t) {
+      const e = t.running && t.startedAt ? t.elapsedMs + (Date.now() - t.startedAt) : t.elapsedMs;
+      return t.mode === 'chrono' ? e : Math.max(0, t.durationMs - e);
     }
-    function saveAgendaEvent() {
-      const catId = $('ag-form-cat')?.value, title = $('ag-form-title')?.value.trim(); if (!title) return alert('Intitulé requis.');
-      const d = { categoryId: catId, title, classId: $('ag-form-class')?.value || '', date: $('ag-form-date')?.value || ui.agSelectedDate, startTime: $('ag-form-start')?.value || '10:00', endTime: $('ag-form-end')?.value || '11:00', location: $('ag-form-loc')?.value.trim() || '', color: ui.agFormColor };
-      if (ui.agEditingEventId) { const idx = state.agendaEvents.findIndex(e => e.id === ui.agEditingEventId); if (idx !== -1) state.agendaEvents[idx] = { ...state.agendaEvents[idx], ...d }; }
-      else state.agendaEvents.push({ id: 'agev_' + uid(), ...d });
-      ui.agModalOpen = false; saveState(); render();
+    function addChronoItem() {
+      const i = state.timers.length;
+      state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (i + 1), mode: 'chrono', color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false });
+      saveState(); render();
     }
-    function generateCourseSeries() {
-      const cId = $('cb-class')?.value || '', act = $('cb-activity')?.value.trim() || 'Cours EPS', loc = $('cb-location')?.value.trim() || '', st = $('cb-start')?.value || '08:00', en = $('cb-end')?.value || '10:00', wks = Math.max(1, Number($('cb-weeks')?.value) || 6), sd = $('cb-startdate')?.value || ui.agSelectedDate;
-      const cat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0];
-      for (let w = 0; w < wks; w++) for (let d = 0; d < 7; d++) { const iso = addDaysISO(sd, w * 7 + d); if (ui.agCourseDays.includes(new Date(iso + 'T00:00:00').getDay())) state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: cat.id, title: act, classId: cId, date: iso, startTime: st, endTime: en, location: loc, color: cat.defaultColor }); }
-      ui.agCourseBuilderModal = false; saveState(); render();
+    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { t.mode = t.mode === 'chrono' ? 'timer' : 'chrono'; t.running = false; t.elapsedMs = 0; t.alerted = false; saveState(); render(); } }
+    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { t.durationMs = ms; t.elapsedMs = 0; t.running = false; t.alerted = false; saveState(); render(); } }
+    function customTimerInput(id) { const t = state.timers.find(x => x.id === id), s = t ? prompt('Durée en secondes :', Math.round(t.durationMs / 1000)) : null; if (s !== null && Number(s) > 0) setTimerPreset(id, Number(s) * 1000); }
+    function toggleSingleChrono(id) {
+      const t = state.timers.find(x => x.id === id); if (!t) return;
+      if (t.running) { t.elapsedMs += Date.now() - t.startedAt; t.running = false; t.startedAt = null; }
+      else { t.startedAt = Date.now(); t.running = true; t.alerted = false; }
+      saveState(); render();
     }
-    function createAgendaCategory() { const n = prompt('Nom de la catégorie :'); if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % APP_CONFIG.eventColors.length], presets: [n.trim()] }); saveState(); render(); } }
-    function addAgendaPreset(id) { const c = state.agendaCategories.find(x => x.id === id), n = prompt('Intitulé du jalon :'); if (c && n?.trim()) { c.presets.push(n.trim()); saveState(); render(); } }
-
-    // =========================================================================
-    // 8. MOTEURS INTERACTIFS (Chronos, Roue, Plaquette, D&D, Colonnes)
-    // =========================================================================
-    const formatMs = (ms) => { const abs = Math.abs(ms), mins = Math.floor(abs / 60000), secs = Math.floor((abs % 60000) / 1000), tenths = Math.floor((abs % 1000) / 100); return `${ms < 0 ? '-' : ''}${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`; };
-    const getTimerCurrentMs = (t) => { const spent = t.elapsedMs + (t.running && t.startedAt ? Date.now() - t.startedAt : 0); return t.mode === 'chrono' ? spent : Math.max(0, t.durationMs - spent); };
-    function beepAlert() { try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), osc = ctx.createOscillator(), gain = ctx.createGain(); osc.frequency.value = 880; gain.gain.value = 0.12; osc.connect(gain); gain.connect(ctx.destination); osc.start(); setTimeout(() => { osc.stop(); ctx.close(); }, 350); } catch (e) {} }
-    function toggleSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (!t) return; if (t.running) { t.elapsedMs += Date.now() - t.startedAt; t.running = false; t.startedAt = null; } else { if (t.mode === 'timer' && getTimerCurrentMs(t) <= 0) t.elapsedMs = 0; t.alerted = false; t.running = true; t.startedAt = Date.now(); } saveState(); render(); }
-    function resetSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { Object.assign(t, { running: false, startedAt: null, elapsedMs: 0, laps: [], alerted: false }); saveState(); render(); } }
-    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t?.mode === 'chrono') { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
-    function allChronosAction(act) { const now = Date.now(); state.timers.forEach(t => { if (act === 'start' && !t.running) { if (t.mode === 'timer' && getTimerCurrentMs(t) <= 0) t.elapsedMs = 0; t.alerted = false; t.running = true; t.startedAt = now; } else if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; } else if (act === 'reset') Object.assign(t, { running: false, startedAt: null, elapsedMs: 0, laps: [], alerted: false }); }); saveState(); render(); }
-    function addChronoItem() { const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4']; state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (state.timers.length + 1), mode: 'chrono', color: colors[state.timers.length % colors.length], durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false }); saveState(); render(); }
-    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { Object.assign(t, { running: false, startedAt: null, elapsedMs: 0, alerted: false, mode: t.mode === 'chrono' ? 'timer' : 'chrono' }); saveState(); render(); } }
-    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { Object.assign(t, { durationMs: ms, elapsedMs: 0, running: false, alerted: false }); saveState(); render(); } }
-    function customTimerInput(id) { const t = state.timers.find(x => x.id === id); if (!t) return; const m = Number(prompt('Minutes :', Math.floor(t.durationMs / 60000))) || 0, s = Number(prompt('Secondes :', Math.floor((t.durationMs % 60000) / 1000))) || 0; if (m * 60 + s > 0) setTimerPreset(id, (m * 60 + s) * 1000); }
+    function resetSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; saveState(); render(); } }
+    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
+    function allChronosAction(act) {
+      const now = Date.now();
+      state.timers.forEach(t => {
+        if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; t.alerted = false; }
+        else if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; }
+        else if (act === 'reset') { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; }
+      });
+      saveState(); render();
+    }
     setInterval(() => {
-      if (ui.view !== 'chrono') return;
-      let re = false;
+      let dirty = false;
       state.timers.forEach(t => {
         if (!t.running) return;
-        const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id);
+        const cur = getTimerCurrentMs(t);
+        if (t.mode === 'timer' && cur <= 0) {
+          t.running = false; t.elapsedMs = t.durationMs; t.alerted = true; dirty = true;
+          playBeep(950, 0.45);
+          if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+        }
+        const el = $('timer-val-' + t.id);
         if (el) el.textContent = formatMs(cur);
-        if (t.mode === 'timer' && cur <= 0 && !t.alerted) { Object.assign(t, { running: false, startedAt: null, elapsedMs: t.durationMs, alerted: true }); beepAlert(); saveState(); re = true; }
       });
-      if (re) render();
-    }, 80);
+      if (dirty) { saveState(); render(); }
+    }, 100);
 
-    // Roue aléatoire
-    function createRandomList() { const n = prompt('Nom :'); if (n?.trim()) { const l = { id: 'rl_' + uid(), name: n.trim(), items: ['Élément 1', 'Élément 2', 'Élément 3'] }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
-    function deleteRandomList(id) { const l = state.randomLists.find(x => x.id === id); if (l && confirm(`Supprimer "${l.name}" ?`)) { state.randomLists = state.randomLists.filter(x => x.id !== id); if (state.activeRandomListId === id) state.activeRandomListId = state.randomLists[0]?.id || ''; saveState(); render(); } }
-    function importClassToRandom() { const c = getActiveClass(); if (!c?.students.length) return alert('Aucun élève.'); const l = { id: 'rl_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); }
-    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0], v = prompt('Nouvel élément :'); if (l && v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
+    // Aléatoire
+    function createRandomList() {
+      const n = prompt('Nom de la liste :', 'Défis EPS');
+      if (n?.trim()) { const l = { id: 'rnd_' + uid(), name: n.trim(), items: ['10 pompes', '15 squats', '20s gainage', 'Sprint aller-retour'] }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); }
+    }
+    function importClassToRandom() {
+      if (!state.classes.length) return;
+      const c = state.classes.length === 1 ? state.classes[0] : state.classes[Math.max(0, Number(prompt('Numéro de classe :\n' + state.classes.map((x, i) => `${i + 1}. ${x.name}`).join('\n'), '1')) - 1)];
+      if (!c) return;
+      const l = { id: 'rnd_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) };
+      state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render();
+    }
+    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = l ? prompt('Nouvel élément :') : null; if (v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
     function drawWheelCanvas() {
-      const cv = $('wheel-canvas'), list = state.randomLists.find(l => l.id === state.activeRandomListId) || state.randomLists[0]; if (!cv || !list) return;
-      const items = ui.rndNoRepeat ? list.items.filter((_, i) => !ui.rndExcluded.includes(i)) : list.items;
-      const ctx = cv.getContext('2d'), w = cv.width, r = w / 2 - 8; ctx.clearRect(0, 0, w, w); if (!items.length) return;
-      const arc = (2 * Math.PI) / items.length, cols = ['#0284c7', '#059669', '#d97706', '#e11d48', '#7c3aed', '#0d9488'];
-      items.forEach((txt, i) => {
+      const cv = $('wheel-canvas'), l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0];
+      if (!cv || !l) return;
+      const items = ui.rndNoRepeat ? l.items.filter((_, i) => !ui.rndExcluded.includes(i)) : l.items;
+      const ctx = cv.getContext('2d'), cx = 160, cy = 160, r = 148;
+      ctx.clearRect(0, 0, 320, 320);
+      if (!items.length) return;
+      const arc = (2 * Math.PI) / items.length, cols = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#14b8a6'];
+      items.forEach((it, i) => {
         const ang = ui.rndWheelAngle + i * arc;
-        ctx.beginPath(); ctx.fillStyle = cols[i % cols.length]; ctx.moveTo(w / 2, w / 2); ctx.arc(w / 2, w / 2, r, ang, ang + arc); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.save(); ctx.translate(w / 2, w / 2); ctx.rotate(ang + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(txt.slice(0, 16), r - 14, 5); ctx.restore();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, ang, ang + arc); ctx.closePath();
+        ctx.fillStyle = cols[i % cols.length]; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(it.length > 16 ? it.slice(0, 15) + '…' : it, r - 12, 4); ctx.restore();
       });
     }
     function spinRandomizer() {
-      const list = state.randomLists.find(l => l.id === state.activeRandomListId) || state.randomLists[0]; if (!list || ui.rndSpinning) return;
-      const avail = list.items.map((txt, idx) => ({ txt, idx })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.idx)); if (!avail.length) return;
+      const l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0]; if (!l || ui.rndSpinning) return;
+      const avail = l.items.map((it, i) => ({ it, orig: i })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.orig));
+      if (!avail.length) return;
       ui.rndSpinning = true; ui.rndWinner = null; render();
-      const target = Math.floor(Math.random() * avail.length);
+      const win = avail[Math.floor(Math.random() * avail.length)], winLocal = avail.indexOf(win), n = avail.length;
       if (ui.rndMode === 'wheel') {
-        const arc = (2 * Math.PI) / avail.length, finalA = (1.5 * Math.PI) - (target * arc + arc / 2), startA = ui.rndWheelAngle % (2 * Math.PI), delta = (5 + Math.floor(Math.random() * 3)) * 2 * Math.PI + ((finalA - startA + 4 * Math.PI) % (2 * Math.PI)), t0 = performance.now();
-        const step = (now) => { const p = Math.min(1, (now - t0) / 3000), ease = 1 - Math.pow(1 - p, 4); ui.rndWheelAngle = startA + delta * ease; drawWheelCanvas(); if (p < 1) requestAnimationFrame(step); else { ui.rndSpinning = false; ui.rndWinner = avail[target].txt; if (ui.rndNoRepeat) ui.rndExcluded.push(avail[target].idx); if (ui.rndSound) beepAlert(); render(); } };
+        const arc = (2 * Math.PI) / n, start = ui.rndWheelAngle, target = (-Math.PI / 2) - (winLocal + 0.5) * arc;
+        let delta = ((target - start) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+        delta += 5 * 2 * Math.PI;
+        const t0 = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / 2600);
+          ui.rndWheelAngle = start + delta * (1 - Math.pow(1 - p, 3));
+          drawWheelCanvas();
+          if (p < 1) requestAnimationFrame(step);
+          else { ui.rndSpinning = false; ui.rndWinner = win.it; if (ui.rndNoRepeat) ui.rndExcluded.push(win.orig); if (ui.rndSound) playBeep(980, 0.25); render(); }
+        };
         requestAnimationFrame(step);
       } else {
-        let s = 0; const iv = setInterval(() => { ui.rndHighlightIdx = s % avail.length; render(); if (++s > 24 + target) { clearInterval(iv); ui.rndSpinning = false; ui.rndHighlightIdx = target; ui.rndWinner = avail[target].txt; if (ui.rndNoRepeat) ui.rndExcluded.push(avail[target].idx); if (ui.rndSound) beepAlert(); render(); } }, 85);
+        let s = 0, tot = 18 + Math.floor(Math.random() * 8);
+        const iv = setInterval(() => {
+          ui.rndHighlightIdx = s % n;
+          if (ui.rndSound) playBeep(440 + (s % 5) * 45, 0.04);
+          render();
+          if (++s >= tot) {
+            clearInterval(iv); ui.rndHighlightIdx = winLocal; ui.rndSpinning = false; ui.rndWinner = win.it;
+            if (ui.rndNoRepeat) ui.rndExcluded.push(win.orig);
+            if (ui.rndSound) playBeep(980, 0.25); render();
+          }
+        }, 85);
       }
     }
 
     // Plaquette Coach
-    let coachDragTokenId = null, coachActiveStroke = null;
-    function getCoachCoords(e) { const st = $('coach-board-stage'); if (!st) return { xPct: 50, yPct: 50 }; const r = st.getBoundingClientRect(), pt = e.touches ? e.touches[0] : e; return { xPct: Math.max(2, Math.min(98, ((pt.clientX - r.left) / r.width) * 100)), yPct: Math.max(3, Math.min(97, ((pt.clientY - r.top) / r.height) * 100)) }; }
+    let coachDragTokenId = null, coachDrawingStroke = null;
+    function getCoachCoords(e) {
+      const stage = $('coach-board-stage'), rect = stage.getBoundingClientRect(), pt = e.touches ? e.touches[0] : e;
+      return { x: Math.max(0, Math.min(100, ((pt.clientX - rect.left) / rect.width) * 100)), y: Math.max(0, Math.min(100, ((pt.clientY - rect.top) / rect.height) * 100)) };
+    }
     function addCoachToken(team) {
-      const cb = state.coachBoard;
+      const cb = state.coachBoard, same = cb.tokens.filter(t => t.team === team);
       if (team === 'ball') cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 });
-      else { const n = cb.tokens.filter(t => t.team === team).length + 1; cb.tokens.push({ id: 'tk_' + uid(), team, label: String(n), x: team === 'blue' ? 30 + (n % 3) * 5 : 70 - (n % 3) * 5, y: 20 + ((n * 11) % 60) }); }
+      else if (same.length < 11) cb.tokens.push({ id: 'tk_' + uid(), team, label: String(same.length + 1), x: team === 'blue' ? 28 + (same.length % 4) * 5 : 68 - (same.length % 4) * 5, y: 20 + (same.length % 5) * 14 });
       saveState(); render();
     }
-    function removeCoachToken(team) { const cb = state.coachBoard; for (let i = cb.tokens.length - 1; i >= 0; i--) if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); saveState(); return render(); } }
-    function undoCoachDrawing() { const cb = state.coachBoard; if (cb.strokes.length) cb.strokes.pop(); else if (cb.texts.length) cb.texts.pop(); saveState(); drawCoachCanvas(); }
-    function onCoachTokenDown(e, id) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); coachDragTokenId = id; }
+    function removeCoachToken(team) {
+      const cb = state.coachBoard;
+      for (let i = cb.tokens.length - 1; i >= 0; i--) { if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); break; } }
+      saveState(); render();
+    }
+    function onCoachTokenDown(e, id) { if (ui.coachTool !== 'move') return; e.stopPropagation(); coachDragTokenId = id; }
     function onCoachStageDown(e) {
-      if (e.cancelable) e.preventDefault();
-      const { xPct, yPct } = getCoachCoords(e);
-      if (ui.coachTool === 'draw') { coachActiveStroke = { color: ui.coachPenColor, dashed: ui.coachDashed, points: [{ x: xPct, y: yPct }] }; state.coachBoard.strokes.push(coachActiveStroke); drawCoachCanvas(); }
-      else if (ui.coachTool === 'text') { const txt = prompt('Texte sur le terrain :'); if (txt?.trim()) { state.coachBoard.texts.push({ id: uid(), text: txt.trim(), x: xPct, y: yPct, color: ui.coachPenColor }); saveState(); drawCoachCanvas(); } }
+      const pos = getCoachCoords(e);
+      if (ui.coachTool === 'draw') {
+        coachDrawingStroke = { id: 'st_' + uid(), color: ui.coachPenColor, dashed: ui.coachDashed, points: [pos] };
+        state.coachBoard.strokes.push(coachDrawingStroke); drawCoachCanvas();
+      } else if (ui.coachTool === 'text') {
+        const txt = prompt('Texte tactique :');
+        if (txt?.trim()) { state.coachBoard.texts.push({ id: 'tx_' + uid(), text: txt.trim(), x: pos.x, y: pos.y, color: ui.coachPenColor }); saveState(); drawCoachCanvas(); }
+      }
     }
     function onCoachStageMove(e) {
-      if (!coachDragTokenId && !coachActiveStroke) return;
-      if (e.cancelable) e.preventDefault();
-      const { xPct, yPct } = getCoachCoords(e);
-      if (coachDragTokenId) { const tk = state.coachBoard.tokens.find(t => t.id === coachDragTokenId), el = $('coach-tk-' + coachDragTokenId); if (tk) { tk.x = xPct; tk.y = yPct; if (el) { el.style.left = xPct + '%'; el.style.top = yPct + '%'; } } }
-      else if (coachActiveStroke) { coachActiveStroke.points.push({ x: xPct, y: yPct }); drawCoachCanvas(); }
+      if (!coachDragTokenId && !coachDrawingStroke) return;
+      e.preventDefault(); const pos = getCoachCoords(e);
+      if (coachDragTokenId) {
+        const tk = state.coachBoard.tokens.find(t => t.id === coachDragTokenId);
+        if (tk) { tk.x = pos.x; tk.y = pos.y; const el = $('coach-tk-' + tk.id); if (el) { el.style.left = tk.x + '%'; el.style.top = tk.y + '%'; } }
+      } else if (coachDrawingStroke) { coachDrawingStroke.points.push(pos); drawCoachCanvas(); }
     }
-    function onCoachStageUp() { if (coachDragTokenId || coachActiveStroke) { coachDragTokenId = null; coachActiveStroke = null; saveState(); } }
+    function onCoachStageUp() { if (coachDragTokenId || coachDrawingStroke) { coachDragTokenId = null; coachDrawingStroke = null; saveState(); } }
+    function undoCoachDrawing() {
+      const cb = state.coachBoard;
+      if (cb.strokes.length) cb.strokes.pop(); else if (cb.texts.length) cb.texts.pop();
+      saveState(); drawCoachCanvas();
+    }
     function drawCoachCanvas() {
       const cv = $('coach-canvas'); if (!cv) return;
-      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height, sp = state.coachBoard.sport;
-      const sportObj = APP_CONFIG.sports.find(s => s.id === sp) || APP_CONFIG.sports[0];
-      ctx.fillStyle = sportObj.bg; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.setLineDash([]);
-      if (sp === 'demi') {
-        ctx.strokeRect(40, 30, w - 80, h - 60); ctx.beginPath(); ctx.arc(w / 2, 105, 22, 0, Math.PI * 2); ctx.stroke(); ctx.strokeRect(w / 2 - 140, 30, 280, 260); ctx.beginPath(); ctx.arc(w / 2, 290, 90, 0, Math.PI); ctx.stroke(); ctx.beginPath(); ctx.arc(w / 2, 105, 340, 0.08 * Math.PI, 0.92 * Math.PI); ctx.stroke();
+      const ctx = cv.getContext('2d'), w = 1000, h = 625, spId = state.coachBoard.sport;
+      const spObj = APP_CONFIG.sports.find(s => s.id === spId) || APP_CONFIG.sports[0];
+      ctx.fillStyle = spObj.bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 4; ctx.setLineDash([]);
+      if (spId === 'demi') {
+        ctx.strokeRect(40, 30, w - 80, h - 45); ctx.beginPath(); ctx.arc(w / 2, 110, 65, 0, Math.PI); ctx.stroke();
+        ctx.strokeRect(w / 2 - 140, 30, 280, 250); ctx.beginPath(); ctx.arc(w / 2, 280, 95, 0, Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w / 2, 110, 340, 0.14 * Math.PI, 0.86 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w / 2, 110, 14, 0, Math.PI * 2); ctx.stroke();
       } else {
-        ctx.strokeRect(36, 36, w - 72, h - 72); ctx.beginPath(); ctx.moveTo(w / 2, 36); ctx.lineTo(w / 2, h - 36); ctx.stroke();
-        if (sp === 'handball') { ctx.beginPath(); ctx.arc(36, h / 2, 175, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - 36, h / 2, 175, Math.PI / 2, 1.5 * Math.PI); ctx.stroke(); ctx.setLineDash([12, 12]); ctx.beginPath(); ctx.arc(36, h / 2, 245, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - 36, h / 2, 245, Math.PI / 2, 1.5 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
-        else if (sp === 'basket') { ctx.beginPath(); ctx.arc(w / 2, h / 2, 70, 0, Math.PI * 2); ctx.stroke(); ctx.strokeRect(36, h / 2 - 95, 190, 190); ctx.strokeRect(w - 226, h / 2 - 95, 190, 190); ctx.beginPath(); ctx.arc(36, h / 2, 255, -0.44 * Math.PI, 0.44 * Math.PI); ctx.stroke(); ctx.beginPath(); ctx.arc(w - 36, h / 2, 255, 0.56 * Math.PI, 1.44 * Math.PI); ctx.stroke(); }
-        else if (sp === 'foot' || sp === 'futsal') { ctx.beginPath(); ctx.arc(w / 2, h / 2, 75, 0, Math.PI * 2); ctx.stroke(); ctx.strokeRect(36, h / 2 - 150, 155, 300); ctx.strokeRect(w - 191, h / 2 - 150, 155, 300); }
-        else if (sp === 'badminton') { ctx.strokeRect(36, 75, w - 72, h - 150); ctx.beginPath(); ctx.moveTo(36, h / 2); ctx.lineTo(w - 36, h / 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(w / 2 - 130, 36); ctx.lineTo(w / 2 - 130, h - 36); ctx.moveTo(w / 2 + 130, 36); ctx.lineTo(w / 2 + 130, h - 36); ctx.stroke(); }
-        else if (sp === 'volley') { ctx.beginPath(); ctx.moveTo(w / 2 - 140, 36); ctx.lineTo(w / 2 - 140, h - 36); ctx.moveTo(w / 2 + 140, 36); ctx.lineTo(w / 2 + 140, h - 36); ctx.stroke(); }
-        else if (sp === 'rugby') { [135, 320, w - 320, w - 135].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 36); ctx.lineTo(x, h - 36); ctx.stroke(); }); }
+        ctx.strokeRect(35, 35, w - 70, h - 70);
+        if (spId !== 'rugby') { ctx.beginPath(); ctx.moveTo(w / 2, 35); ctx.lineTo(w / 2, h - 35); ctx.stroke(); }
+        if (spId === 'handball') {
+          ctx.beginPath(); ctx.arc(35, h / 2, 165, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(w - 35, h / 2, 165, Math.PI / 2, -Math.PI / 2); ctx.stroke();
+          ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.arc(35, h / 2, 235, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(w - 35, h / 2, 235, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([]);
+        } else if (spId === 'basket') {
+          ctx.beginPath(); ctx.arc(w / 2, h / 2, 70, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeRect(35, h / 2 - 80, 185, 160); ctx.strokeRect(w - 220, h / 2 - 80, 185, 160);
+          ctx.beginPath(); ctx.arc(220, h / 2, 70, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(w - 220, h / 2, 70, Math.PI / 2, -Math.PI / 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(95, h / 2, 225, -0.43 * Math.PI, 0.43 * Math.PI); ctx.stroke();
+          ctx.beginPath(); ctx.arc(w - 95, h / 2, 225, 0.57 * Math.PI, 1.43 * Math.PI); ctx.stroke();
+        } else if (spId === 'foot' || spId === 'futsal') {
+          ctx.beginPath(); ctx.arc(w / 2, h / 2, 75, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeRect(35, h / 2 - 145, 150, 290); ctx.strokeRect(w - 185, h / 2 - 145, 150, 290);
+          ctx.strokeRect(35, h / 2 - 70, 58, 140); ctx.strokeRect(w - 93, h / 2 - 70, 58, 140);
+        } else if (spId === 'badminton') {
+          ctx.strokeRect(35, 70, w - 70, h - 140);
+          [w / 2 - 115, w / 2 + 115, 110, w - 110].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
+          ctx.beginPath(); ctx.moveTo(35, h / 2); ctx.lineTo(w / 2 - 115, h / 2); ctx.moveTo(w / 2 + 115, h / 2); ctx.lineTo(w - 35, h / 2); ctx.stroke();
+        } else if (spId === 'volley') {
+          [w / 2 - 145, w / 2 + 145].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
+        } else if (spId === 'rugby') {
+          [115, w - 115, 250, w - 250, w / 2].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
+          ctx.setLineDash([12, 12]);
+          [390, w - 390].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 35); ctx.lineTo(x, h - 35); ctx.stroke(); });
+          ctx.setLineDash([]);
+        }
       }
       state.coachBoard.strokes.forEach(st => {
-        if (!st.points || st.points.length < 2) return;
-        ctx.save(); ctx.strokeStyle = st.color || '#fff'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash(st.dashed ? [14, 12] : []);
-        ctx.beginPath(); st.points.forEach((pt, i) => { const px = (pt.x / 100) * w, py = (pt.y / 100) * h; i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }); ctx.stroke();
-        const p1 = st.points[st.points.length - 2], p2 = st.points[st.points.length - 1], ang = Math.atan2((p2.y - p1.y) * h, (p2.x - p1.x) * w), ex = (p2.x / 100) * w, ey = (p2.y / 100) * h;
-        ctx.setLineDash([]); ctx.fillStyle = st.color || '#fff'; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - 22 * Math.cos(ang - 0.45), ey - 22 * Math.sin(ang - 0.45)); ctx.lineTo(ex - 22 * Math.cos(ang + 0.45), ey - 22 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
+        if (st.points.length < 2) return;
+        ctx.strokeStyle = st.color; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.setLineDash(st.dashed ? [16, 14] : []);
+        ctx.beginPath(); st.points.forEach((pt, idx) => idx === 0 ? ctx.moveTo((pt.x / 100) * w, (pt.y / 100) * h) : ctx.lineTo((pt.x / 100) * w, (pt.y / 100) * h)); ctx.stroke();
+        const p2 = st.points[st.points.length - 1], p1 = st.points[Math.max(0, st.points.length - 4)];
+        const x2 = (p2.x / 100) * w, y2 = (p2.y / 100) * h, ang = Math.atan2(y2 - (p1.y / 100) * h, x2 - (p1.x / 100) * w);
+        ctx.setLineDash([]); ctx.fillStyle = st.color; ctx.beginPath(); ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - 22 * Math.cos(ang - 0.45), y2 - 22 * Math.sin(ang - 0.45));
+        ctx.lineTo(x2 - 22 * Math.cos(ang + 0.45), y2 - 22 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
       });
-      state.coachBoard.texts.forEach(tx => { ctx.save(); ctx.font = '900 24px sans-serif'; ctx.fillStyle = tx.color || '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 4; const px = (tx.x / 100) * w, py = (tx.y / 100) * h; ctx.strokeText(tx.text, px, py); ctx.fillText(tx.text, px, py); ctx.restore(); });
+      state.coachBoard.texts.forEach(tx => {
+        const x = (tx.x / 100) * w, y = (tx.y / 100) * h;
+        ctx.font = '900 22px sans-serif'; const m = ctx.measureText(tx.text);
+        ctx.fillStyle = 'rgba(15,23,42,0.75)'; ctx.fillRect(x - m.width / 2 - 10, y - 20, m.width + 20, 28);
+        ctx.fillStyle = tx.color; ctx.textAlign = 'center'; ctx.fillText(tx.text, x, y);
+      });
     }
 
-    // Drag & Drop Universel (Groupes & Agenda)
-    const dnd = {
-      payload: null, ghost: null,
-      dragStart(e, p) { this.payload = p; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', JSON.stringify(p)); } },
-      over(e) { e.preventDefault(); e.currentTarget.classList.add('drop-target-active'); },
-      leave(e) { e.currentTarget.classList.remove('drop-target-active'); },
-      drop(e, zone, val) { e.preventDefault(); e.currentTarget.classList.remove('drop-target-active'); let p = this.payload; if (!p && e.dataTransfer) { try { p = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (err) {} } if (p) this.execute(p, zone, val); this.clear(); },
-      touchStart(e, p) {
-        if (e.target.closest('button, select, input')) return;
-        const t = e.touches[0]; this.payload = p;
-        this.ghost = document.createElement('div');
-        Object.assign(this.ghost.style, { position: 'fixed', left: t.clientX + 'px', top: t.clientY + 'px', transform: 'translate(-50%,-50%)', zIndex: '9999', pointerEvents: 'none', padding: '7px 12px', borderRadius: '12px', background: p.color || '#0f172a', color: '#fff', fontWeight: '900', fontSize: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.3)' });
-        this.ghost.textContent = p.label || 'Déplacer'; document.body.appendChild(this.ghost);
-      },
-      touchMove(e) {
-        if (!this.payload || !this.ghost) return;
-        e.preventDefault(); const t = e.touches[0]; this.ghost.style.left = t.clientX + 'px'; this.ghost.style.top = t.clientY + 'px';
-        document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active'));
-        const z = document.elementFromPoint(t.clientX, t.clientY)?.closest('[data-drop-zone]');
-        if (z?.dataset.dropZone === this.payload.kind) z.classList.add('drop-target-active');
-      },
-      touchEnd(e) {
-        if (!this.payload) return;
-        const t = e.changedTouches[0], z = document.elementFromPoint(t.clientX, t.clientY)?.closest('[data-drop-zone]');
-        if (z?.dataset.dropZone === this.payload.kind) this.execute(this.payload, z.dataset.dropZone, z.dataset.dropVal);
-        this.clear();
-      },
-      execute(p, zone, val) {
-        if (p.kind === 'group' && zone === 'group') assignStudentToGroup(p.id, val);
-        if (p.kind === 'agenda' && zone === 'agenda') handleAgendaPresetTrigger(p.catId, p.title, val);
-      },
-      clear() { this.payload = null; if (this.ghost) { this.ghost.remove(); this.ghost = null; } document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); }
-    };
-    window.addEventListener('touchmove', (e) => dnd.touchMove(e), { passive: false });
-    window.addEventListener('touchend', (e) => dnd.touchEnd(e));
+    // Agenda & PP
+    function getWeekDates(iso, count = 7) {
+      const d = new Date(iso + 'T00:00:00'), day = d.getDay();
+      d.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
+      return Array.from({ length: count }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toISOString().slice(0, 10); });
+    }
+    const formatFrenchDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    function openAgendaModal(evId = null, preDate = null, preCatId = '', preTitle = '') {
+      ui.agEditingEventId = evId; ui.agPrefillCatId = preCatId; ui.agPrefillTitle = preTitle;
+      if (preDate) ui.agSelectedDate = preDate;
+      const ev = evId ? state.agendaEvents.find(e => e.id === evId) : null;
+      const cat = state.agendaCategories.find(c => c.id === (ev ? ev.categoryId : preCatId));
+      ui.agFormColor = ev ? ev.color : (cat ? cat.defaultColor : '#059669');
+      ui.agModalOpen = true; render();
+    }
+    function handleAgendaPresetTrigger(catId, title, dateIso) {
+      const cat = state.agendaCategories.find(c => c.id === catId);
+      if (cat?.isHolidayCat || catId === 'acat_vacances') {
+        const base = dateIso || ui.agSelectedDate || todayISO();
+        ui.agHolidayStartDate = base; ui.agHolidayEndDate = addDaysISO(base, 13); ui.agHolidayModalOpen = true;
+        return render();
+      }
+      openAgendaModal(null, dateIso || ui.agSelectedDate, catId, title);
+    }
+    function saveHolidaySpan() {
+      const start = ui.agHolidayStartDate, end = ui.agHolidayEndDate;
+      if (!start || !end || end < start) return;
+      const holCat = state.agendaCategories.find(c => c.isHolidayCat || c.id === 'acat_vacances');
+      const catId = holCat ? holCat.id : 'acat_vacances', color = holCat ? holCat.defaultColor : '#eab308';
+      let cur = start, guard = 0;
+      while (cur <= end && guard < 120) {
+        state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: catId, title: 'Vacances scolaires', classId: '', date: cur, startTime: '00:00', endTime: '23:59', location: '', color });
+        cur = addDaysISO(cur, 1); guard++;
+      }
+      ui.agHolidayModalOpen = false; ui.agSelectedDate = start; saveState(); render();
+    }
+    function saveAgendaEvent() {
+      const title = $('ag-form-title')?.value.trim(); if (!title) return;
+      const p = { categoryId: $('ag-form-cat')?.value || '', title, classId: $('ag-form-class')?.value || '', date: $('ag-form-date')?.value || ui.agSelectedDate, startTime: $('ag-form-start')?.value || '08:00', endTime: $('ag-form-end')?.value || '09:00', location: $('ag-form-loc')?.value.trim() || '', color: ui.agFormColor };
+      if (ui.agEditingEventId) { const i = state.agendaEvents.findIndex(e => e.id === ui.agEditingEventId); if (i !== -1) state.agendaEvents[i] = { ...state.agendaEvents[i], ...p }; }
+      else state.agendaEvents.push({ id: 'agev_' + uid(), ...p });
+      ui.agModalOpen = false; saveState(); render();
+    }
+    function createAgendaCategory() {
+      const n = prompt('Nom de la catégorie :');
+      if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % APP_CONFIG.eventColors.length], presets: [n.trim()] }); saveState(); render(); }
+    }
+    function addAgendaPreset(catId) { const c = state.agendaCategories.find(x => x.id === catId), n = c ? prompt('Nom du jalon rapide :') : null; if (n?.trim()) { c.presets.push(n.trim()); saveState(); render(); } }
+    function generateCourseSeries() {
+      const cId = $('cb-class')?.value || '', act = $('cb-activity')?.value.trim() || 'Cours EPS', loc = $('cb-location')?.value.trim() || '', st = $('cb-start')?.value || '08:00', en = $('cb-end')?.value || '10:00';
+      const wks = Math.max(1, Number($('cb-weeks')?.value) || 7), sd = $('cb-startdate')?.value || ui.agSelectedDate, cat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0];
+      const base = new Date(sd + 'T00:00:00');
+      for (let w = 0; w < wks; w++) {
+        ui.agCourseDays.forEach(d => {
+          const dt = new Date(base); dt.setDate(base.getDate() + w * 7 + ((d - base.getDay() + 7) % 7));
+          state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: cat.id, title: act, classId: cId, date: dt.toISOString().slice(0, 10), startTime: st, endTime: en, location: loc, color: cat.defaultColor });
+        });
+      }
+      ui.agCourseBuilderModal = false; saveState(); render();
+    }
 
-    // Redimensionnement & Réorganisation des colonnes du tableau de classe
-    const getFolderColWidth = (folder, key, defPx) => Math.max(48, Math.min(420, Number(folder?.colWidths?.[key]) || defPx));
+    // =========================================================================
+    // 8. GESTIONNAIRE DE COLONNES & DRAG-AND-DROP
+    // =========================================================================
+    function getFolderColWidth(folder, key, defPx) { const w = Number(folder?.colWidths?.[key]); return w >= 48 && w <= 420 ? w : defPx; }
     const colManager = {
-      resizing: null, dragging: null,
-      startResize(e, key, defPx) {
-        e.stopPropagation(); if (e.cancelable) e.preventDefault();
-        const f = getActiveFolder(getActiveClass()); if (!f) return;
-        const x = e.touches ? e.touches[0].clientX : e.clientX;
-        this.resizing = { key, startX: x, startW: getFolderColWidth(f, key, defPx) };
-      },
-      startDrag(e, kind, key, label) {
-        if (e.target.closest('button, .col-resize-handle')) return;
+      resizing: null, dragging: null, ghost: null, dropTargetKey: null, rafPending: false,
+      startResize(e, colKey, defaultPx) {
+        e.preventDefault(); e.stopPropagation();
+        const folder = getActiveFolder(getActiveClass()); if (!folder) return;
         const pt = e.touches ? e.touches[0] : e;
-        this.dragging = { kind, key, label, startX: pt.clientX, startY: pt.clientY, active: false, targetKey: null, ghost: null };
+        this.resizing = { colKey, startX: pt.clientX, startW: getFolderColWidth(folder, colKey, defaultPx), curW: getFolderColWidth(folder, colKey, defaultPx) };
+        this.bindMove();
       },
-      move(e) {
+      startDrag(e, kind, colKey, label) {
+        if (e.target.closest('button') || e.target.closest('.col-resize-handle')) return;
+        const pt = e.touches ? e.touches[0] : e;
+        this.dragging = { kind, colKey, label, startX: pt.clientX, startY: pt.clientY, active: false };
+        this.bindMove();
+      },
+      bindMove() {
+        const mv = (ev) => this.onMove(ev), up = () => {
+          window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+          window.removeEventListener('touchmove', mv); window.removeEventListener('touchend', up);
+          this.onEnd();
+        };
+        window.addEventListener('mousemove', mv, { passive: false }); window.addEventListener('mouseup', up);
+        window.addEventListener('touchmove', mv, { passive: false }); window.addEventListener('touchend', up);
+      },
+      onMove(e) {
         const pt = e.touches ? e.touches[0] : e;
         if (this.resizing) {
-          if (e.cancelable) e.preventDefault();
-          const newW = Math.max(48, Math.min(420, Math.round(this.resizing.startW + (pt.clientX - this.resizing.startX))));
-          this.resizing.lastW = newW;
-          document.querySelectorAll(`[data-col-key="${this.resizing.key}"]`).forEach(el => { el.style.width = newW + 'px'; el.style.minWidth = newW + 'px'; el.style.maxWidth = newW + 'px'; });
+          e.preventDefault();
+          const newW = Math.max(52, Math.min(360, Math.round(this.resizing.startW + (pt.clientX - this.resizing.startX))));
+          this.resizing.curW = newW;
+          if (!this.rafPending) {
+            this.rafPending = true;
+            requestAnimationFrame(() => {
+              this.rafPending = false;
+              if (!this.resizing) return;
+              document.querySelectorAll(`[data-col-key="${CSS.escape(this.resizing.colKey)}"]`).forEach(el => {
+                el.style.width = el.style.minWidth = el.style.maxWidth = this.resizing.curW + 'px';
+              });
+            });
+          }
           return;
         }
         if (this.dragging) {
           if (!this.dragging.active) {
             if (Math.hypot(pt.clientX - this.dragging.startX, pt.clientY - this.dragging.startY) < 8) return;
             this.dragging.active = true;
-            const g = document.createElement('div');
-            Object.assign(g.style, { position: 'fixed', zIndex: '9999', pointerEvents: 'none', padding: '6px 12px', borderRadius: '10px', background: '#0f172a', color: '#fff', fontWeight: '900', fontSize: '12px', boxShadow: '0 8px 20px rgba(0,0,0,0.3)', transform: 'translate(-50%,-130%)' });
-            g.textContent = '⇄ ' + this.dragging.label; document.body.appendChild(g); this.dragging.ghost = g;
+            this.ghost = document.createElement('div');
+            this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl text-xs font-black text-white bg-blue-600 shadow-xl';
+            this.ghost.textContent = '⇄ ' + this.dragging.label;
+            document.body.appendChild(this.ghost);
           }
-          if (e.cancelable) e.preventDefault();
-          if (this.dragging.ghost) { this.dragging.ghost.style.left = pt.clientX + 'px'; this.dragging.ghost.style.top = pt.clientY + 'px'; }
-          document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
-          const th = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('th[data-drag-kind]');
-          this.dragging.targetKey = (th && th.dataset.dragKind === this.dragging.kind && th.dataset.colKey !== this.dragging.key) ? th.dataset.colKey : null;
-          if (this.dragging.targetKey) th.classList.add('col-drag-target');
+          e.preventDefault();
+          if (this.ghost) { this.ghost.style.left = (pt.clientX + 12) + 'px'; this.ghost.style.top = (pt.clientY + 12) + 'px'; }
+          const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest(`[data-drag-kind="${this.dragging.kind}"]`);
+          const targetKey = el?.dataset?.colKey && el.dataset.colKey !== this.dragging.colKey ? el.dataset.colKey : null;
+          if (targetKey !== this.dropTargetKey) {
+            document.querySelectorAll('.col-drag-target').forEach(x => x.classList.remove('col-drag-target'));
+            if (targetKey && el) el.classList.add('col-drag-target');
+            this.dropTargetKey = targetKey;
+          }
         }
       },
-      end() {
-        if (this.resizing) {
-          const f = getActiveFolder(getActiveClass());
-          if (f && this.resizing.lastW) { f.colWidths = f.colWidths || {}; f.colWidths[this.resizing.key] = this.resizing.lastW; saveState(); }
-          this.resizing = null;
-        }
-        if (this.dragging) {
-          const { active, kind, key, targetKey, ghost } = this.dragging;
-          if (ghost) ghost.remove();
-          document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
-          this.dragging = null;
-          if (active && targetKey) {
-            const f = getActiveFolder(getActiveClass()); if (!f) return;
-            if (kind === 'grade') { const fI = f.columns.findIndex(c => c.id === key), tI = f.columns.findIndex(c => c.id === targetKey); if (fI !== -1 && tI !== -1) { const [mv] = f.columns.splice(fI, 1); f.columns.splice(tI, 0, mv); saveState(); render(); } }
-            else { const fI = f.attendanceDates.indexOf(key), tI = f.attendanceDates.indexOf(targetKey); if (fI !== -1 && tI !== -1) { const [mv] = f.attendanceDates.splice(fI, 1); f.attendanceDates.splice(tI, 0, mv); saveState(); render(); } }
+      onEnd() {
+        const folder = getActiveFolder(getActiveClass());
+        if (this.resizing && folder) { folder.colWidths = folder.colWidths || {}; folder.colWidths[this.resizing.colKey] = this.resizing.curW; saveState(); }
+        if (this.dragging?.active && this.dropTargetKey && folder) {
+          if (this.dragging.kind === 'grade') {
+            const from = folder.columns.findIndex(c => c.id === this.dragging.colKey), to = folder.columns.findIndex(c => c.id === this.dropTargetKey);
+            if (from !== -1 && to !== -1) { const [mv] = folder.columns.splice(from, 1); folder.columns.splice(to, 0, mv); saveState(); }
+          } else {
+            const from = folder.attendanceDates.indexOf(this.dragging.colKey), to = folder.attendanceDates.indexOf(this.dropTargetKey);
+            if (from !== -1 && to !== -1) { const [mv] = folder.attendanceDates.splice(from, 1); folder.attendanceDates.splice(to, 0, mv); saveState(); }
           }
         }
+        document.querySelectorAll('.col-drag-target').forEach(x => x.classList.remove('col-drag-target'));
+        if (this.ghost) { this.ghost.remove(); this.ghost = null; }
+        const needRender = Boolean(this.dragging?.active);
+        this.resizing = null; this.dragging = null; this.dropTargetKey = null;
+        if (needRender) render();
       }
     };
-    window.addEventListener('mousemove', (e) => colManager.move(e));
-    window.addEventListener('mouseup', () => colManager.end());
-    window.addEventListener('touchmove', (e) => colManager.move(e), { passive: false });
-    window.addEventListener('touchend', () => colManager.end());
+
+    const dnd = {
+      payload: null, ghost: null, activeZone: null,
+      dragStart(e, p) { this.payload = p; e.dataTransfer?.setData('text/plain', JSON.stringify(p)); },
+      over(e) { e.preventDefault(); e.currentTarget.classList.add('drop-target-active'); },
+      leave(e) { e.currentTarget.classList.remove('drop-target-active'); },
+      drop(e, zone, val) { e.preventDefault(); e.currentTarget.classList.remove('drop-target-active'); this.execute(zone, val); },
+      touchStart(e, p) {
+        if (e.target.closest('button') || e.target.closest('select')) return;
+        this.payload = p; const t = e.touches[0];
+        this.ghost = document.createElement('div');
+        this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl text-xs font-extrabold text-white shadow-xl';
+        this.ghost.style.background = p.color || '#0f172a'; this.ghost.style.left = (t.clientX + 10) + 'px'; this.ghost.style.top = (t.clientY + 10) + 'px';
+        this.ghost.textContent = p.label || 'Déplacer'; document.body.appendChild(this.ghost);
+        const mv = (ev) => {
+          ev.preventDefault(); const pt = ev.touches[0];
+          if (this.ghost) { this.ghost.style.left = (pt.clientX + 10) + 'px'; this.ghost.style.top = (pt.clientY + 10) + 'px'; }
+          const z = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-drop-zone]');
+          if (this.activeZone && this.activeZone !== z) this.activeZone.classList.remove('drop-target-active');
+          if (z) { z.classList.add('drop-target-active'); this.activeZone = z; }
+        };
+        const end = () => {
+          window.removeEventListener('touchmove', mv); window.removeEventListener('touchend', end);
+          if (this.activeZone) { this.activeZone.classList.remove('drop-target-active'); this.execute(this.activeZone.dataset.dropZone, this.activeZone.dataset.dropVal); }
+          this.clear();
+        };
+        window.addEventListener('touchmove', mv, { passive: false }); window.addEventListener('touchend', end);
+      },
+      execute(zone, val) {
+        if (!this.payload) return;
+        if (zone === 'group' && this.payload.kind === 'group') assignStudentToGroup(this.payload.id, val);
+        else if (zone === 'agenda' && this.payload.kind === 'agenda') handleAgendaPresetTrigger(this.payload.catId, this.payload.title, val);
+        this.clear();
+      },
+      clear() { if (this.ghost) { this.ghost.remove(); this.ghost = null; } this.activeZone = null; this.payload = null; }
+    };
 
     // =========================================================================
-    // 9. IMPORT EXCEL, SAUVEGARDES INTERNES & SYNCHRONISATION P2P
+    // 9. IMPORT EXCEL, SAUVEGARDES & SYNCHRONISATION P2P
     // =========================================================================
     function handleExcelFileUpload(e) {
-      const file = e.target.files[0]; if (!file) return;
-      if (typeof XLSX === 'undefined') return alert('Bibliothèque Excel en cours de chargement, réessaie dans 1 seconde.');
-      const reader = new FileReader();
-      reader.onload = (ev) => {
+      const file = e.target.files?.[0]; if (!file) return;
+      if (typeof XLSX === 'undefined') return alert('Librairie Excel en cours de chargement, réessaie dans 1 seconde.');
+      const r = new FileReader();
+      r.onload = (ev) => {
         try {
           const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
           const sheet = wb.Sheets[wb.SheetNames[0]];
-          const ref = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : { e: { r: 200 } };
-          const rows = [];
-          for (let r = 1; r <= Math.max(ref.e.r, 150); r++) {
-            const cell = sheet['A' + (r + 1)];
-            const raw = cell ? String(cell.w || cell.v || '').trim() : '';
+          const ref = sheet['!ref']; if (!ref) return alert('Feuille vide.');
+          const maxRow = XLSX.utils.decode_range(ref).e.r, rows = [];
+          for (let rowIdx = 1; rowIdx <= maxRow; rowIdx++) {
+            const raw = String(sheet[XLSX.utils.encode_cell({ r: rowIdx, c: 0 })]?.v ?? '').trim();
             if (!raw) continue;
             const parts = raw.split(/\s+/);
-            if (parts.length >= 2) rows.push({ lastName: parts[0].toUpperCase(), firstName: parts.slice(1).join(' ') });
-            else if (parts[0]) rows.push({ lastName: parts[0].toUpperCase(), firstName: '' });
+            const upperWords = []; let i = 0;
+            while (i < parts.length - 1 && parts[i] === parts[i].toUpperCase() && parts[i] !== parts[i].toLowerCase()) { upperWords.push(parts[i]); i++; }
+            rows.push(upperWords.length > 0 ? { lastName: upperWords.join(' '), firstName: parts.slice(i).join(' ') } : { lastName: parts[0].toUpperCase(), firstName: parts.slice(1).join(' ') });
           }
-          if (!rows.length) return alert('Aucun élève trouvé dans la colonne A à partir de A2.');
-          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^.]+$/, ''), rows }; render();
-        } catch (err) { alert('Erreur lecture Excel.'); }
+          if (!rows.length) return alert('Aucun élève trouvé à partir de A2.');
+          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Classe Excel', rows };
+          render();
+        } catch (err) { alert('Erreur lecture fichier.'); }
       };
-      reader.readAsArrayBuffer(file); e.target.value = '';
+      r.readAsArrayBuffer(file); e.target.value = '';
     }
     function confirmExcelImport(mode) {
-      const prev = ui.excelImportPreview; if (!prev) return;
+      if (!ui.excelImportPreview) return;
+      const students = ui.excelImportPreview.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
       if (mode === 'newClass') {
-        const clsName = ($('excel-new-classname')?.value || '').trim() || prev.suggestedClassName || 'Nouvelle classe';
-        const cls = makeEmptyClassShell('cls_' + uid(), clsName);
-        cls.students = prev.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
+        const name = $('excel-new-classname')?.value.trim() || ui.excelImportPreview.suggestedClassName;
+        const cls = makeEmptyClassShell('cls_' + uid(), name); cls.students = students;
         state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id;
-      } else {
-        const c = getActiveClass(); if (!c) return;
-        const ex = new Set(c.students.map(s => `${s.lastName} ${s.firstName}`.toLowerCase()));
-        prev.rows.forEach(r => { if (!ex.has(`${r.lastName} ${r.firstName}`.toLowerCase())) c.students.push({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }); });
-      }
+      } else { const cls = getActiveClass(); if (cls) cls.students.push(...students); }
       ui.excelImportPreview = null; ui.clsTab = 'grades'; saveState(); render();
     }
 
-    // Sauvegardes internes & Réglages
-    const getInternalBackups = () => { try { return JSON.parse(localStorage.getItem(BACKUPS_KEY)) || []; } catch (e) { return []; } };
-    const saveInternalBackups = (list) => { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(list)); } catch (e) {} };
-    function createInternalSnapshot(label = 'Sauvegarde auto', silent = true) {
+    function getInternalBackups() { try { const r = localStorage.getItem(BACKUPS_KEY); return r ? JSON.parse(r) : []; } catch (e) { return []; } }
+    function saveInternalBackups(arr) { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(arr)); } catch (e) {} }
+    function createInternalSnapshot(label = 'Sauvegarde manuelle', silent = false) {
       const snaps = getInternalBackups(), maxKeep = state.backupSchedule?.maxSnapshots || 8;
-      snaps.unshift({ id: 'snap_' + uid(), createdAt: Date.now(), label, summary: `${state.classes.length} cl. · ${state.evaluations.length} grilles · ${state.tournaments.length} tourn. · ${state.atpTournaments.length} ATP`, data: JSON.parse(JSON.stringify(state)) });
+      snaps.unshift({ id: 'snap_' + uid(), createdAt: Date.now(), label, summary: `${state.classes.length} cl. · ${state.evaluations.length} grilles · ${state.tournaments.length} tournois · ${state.atpTournaments.length} ATP`, data: JSON.parse(JSON.stringify(state)) });
       saveInternalBackups(snaps.slice(0, maxKeep));
-      if (state.backupSchedule) state.backupSchedule.lastAutoBackupAt = Date.now();
+      state.backupSchedule = state.backupSchedule || { frequency: 'daily', maxSnapshots: 8, lastAutoBackupAt: 0 };
+      state.backupSchedule.lastAutoBackupAt = Date.now();
       saveState(false, true);
-      if (!silent) alert('Sauvegarde interne enregistrée.');
+      if (!silent) alert(`Sauvegarde interne créée (${snaps[0].summary}).`);
     }
-    function restoreInternalSnapshot(id) {
-      const snap = getInternalBackups().find(s => s.id === id);
-      if (!snap || !confirm(`Restaurer "${snap.label}" ?`)) return;
-      state = hydrateState(snap.data); ui.activeFolderId = null; saveState(true, true); render();
+    function restoreInternalSnapshot(snapId) {
+      const snap = getInternalBackups().find(s => s.id === snapId);
+      if (!snap || !confirm(`Restaurer "${snap.label}" du ${new Date(snap.createdAt).toLocaleString('fr-FR')} ?`)) return;
+      state = hydrateState(snap.data); saveState(true, true); render(); alert('Restauration effectuée !');
     }
-    function checkScheduledAutoBackup() {
+    (() => {
       const freq = state.backupSchedule?.frequency || 'daily'; if (freq === 'off') return;
       const elapsed = Date.now() - (state.backupSchedule?.lastAutoBackupAt || 0);
-      const thresholds = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
-      if (elapsed >= (thresholds[freq] ?? 86400000)) createInternalSnapshot('Sauvegarde automatique', true);
+      const due = freq === 'startup' || (freq === 'hourly' && elapsed >= 3600000) || (freq === 'daily' && elapsed >= 86400000) || (freq === 'weekly' && elapsed >= 604800000);
+      if (due && (state.classes.length || state.evaluations.length || state.tournaments.length || state.atpTournaments.length)) createInternalSnapshot('Sauvegarde automatique', true);
+    })();
+
+    function downloadJSON(obj, filename) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' })); a.download = filename; a.click();
     }
-    const downloadJSONFile = (obj, filename) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' })); a.download = filename; a.click(); };
     function exportModuleJSON(modId) {
-      const m = MODULES.find(x => x.id === modId); if (!m?.backupKeys) return;
-      const payload = {}; m.backupKeys.forEach(k => payload[k] = state[k]);
-      downloadJSONFile({ app: 'EPS_SUITE_PRO', moduleId: modId, moduleName: m.title, exportedAt: Date.now(), payload }, `EPS_${m.title.replace(/\s+/g, '_')}_${todayISO()}.json`);
+      const mod = MODULES.find(m => m.id === modId); if (!mod?.backupKeys) return;
+      const data = {}; mod.backupKeys.forEach(k => data[k] = state[k]);
+      downloadJSON({ app: 'EPS_SUITE_PRO_MODULE', moduleId: modId, moduleTitle: mod.title, exportedAt: new Date().toISOString(), data }, `eps_${modId}_${todayISO()}.json`);
     }
-    function exportFullJSON() { downloadJSONFile({ app: 'EPS_SUITE_PRO', fullBackup: true, exportedAt: Date.now(), payload: state }, `EPS_Suite_Pro_Complet_${todayISO()}.json`); }
+    const exportFullJSON = () => downloadJSON({ app: 'EPS_SUITE_PRO_FULL', exportedAt: new Date().toISOString(), data: state }, `eps_suite_pro_complet_${todayISO()}.json`);
+
     function importAnyJSON(e) {
-      const file = e.target.files[0]; if (!file) return;
+      const file = e.target.files?.[0]; if (!file) return;
       const r = new FileReader();
       r.onload = (ev) => {
         try {
           const parsed = JSON.parse(ev.target.result);
-          createInternalSnapshot('Avant import fichier', true);
-          if (parsed?.app === 'EPS_SUITE_PRO' && parsed.moduleId && parsed.payload) {
-            if (!confirm(`Importer le module "${parsed.moduleName || parsed.moduleId}" ?`)) return;
-            Object.assign(state, parsed.payload); state = hydrateState(state);
+          if (parsed?.app === 'EPS_SUITE_PRO_MODULE' && parsed.data) {
+            const mod = MODULES.find(m => m.id === parsed.moduleId);
+            if (!confirm(`Importer les données du module "${mod?.title || parsed.moduleId}" ?`)) return;
+            createInternalSnapshot('Avant import ' + (mod?.title || parsed.moduleId), true);
+            Object.assign(state, parsed.data); state = hydrateState(state); saveState(true, true); render();
           } else {
-            const raw = (parsed?.app === 'EPS_SUITE_PRO' && parsed.payload) ? parsed.payload : parsed;
-            if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde complète ?')) return;
-            state = hydrateState(raw);
+            const raw = parsed?.data ? parsed.data : parsed;
+            if (!raw || typeof raw !== 'object') return alert('Fichier JSON invalide.');
+            if (!confirm('Importer la sauvegarde complète EPS Suite Pro ?')) return;
+            createInternalSnapshot('Avant import complet', true);
+            state = hydrateState(raw); saveState(true, true); render();
           }
-          ui.activeFolderId = null; saveState(true, true); render();
         } catch (err) { alert('Fichier JSON invalide.'); }
       };
       r.readAsText(file); e.target.value = '';
     }
-    function resetSuiviDeClasseNewYear(keepNames) {
-      if (!confirm(keepNames ? 'Vider les élèves/notes en gardant les noms des classes ?' : 'Supprimer toutes les classes ?')) return;
-      createInternalSnapshot('Avant nouvelle année (Classes)', true);
-      state.classes = keepNames ? state.classes.map(c => makeEmptyClassShell(c.id, c.name)) : [];
-      if (!keepNames) state.activeClassId = '';
-      ui.activeFolderId = null; saveState(true, true); render();
+
+    function resetSuiviDeClasseNewYear(keepClassShells) {
+      const msg = keepClassShells ? 'Vider tous les élèves, notes, appels et dispenses tout en conservant le nom de tes classes ?' : 'Supprimer toutes les classes, élèves, notes et appels ?';
+      if (!confirm(msg)) return;
+      createInternalSnapshot('Avant nouvelle année (Suivi de classe)', true);
+      if (keepClassShells) {
+        state.classes = state.classes.map(c => makeEmptyClassShell(c.id, c.name));
+        ui.activeFolderId = state.classes[0]?.folders[0]?.id || null;
+      } else { state.classes = []; state.activeClassId = ''; ui.activeFolderId = null; }
+      saveState(true, true); render();
     }
     function resetFullNewYearEverything() {
-      if (!confirm('Réinitialiser classes, tournois, ATP et séances d’agenda pour la nouvelle année ?')) return;
+      if (!confirm('Réinitialiser toute l’application pour la nouvelle année scolaire ?')) return;
       createInternalSnapshot('Avant réinit. Nouvelle Année', true);
-      Object.assign(state, { classes: [], activeClassId: '', tournaments: [], activeTournamentId: '', atpTournaments: [], activeAtpId: '', agendaEvents: [] });
-      ui.activeFolderId = null; saveState(true, true); render();
+      state.classes = []; state.activeClassId = ''; state.tournaments = []; state.activeTournamentId = '';
+      state.atpTournaments = []; state.activeAtpId = ''; state.agendaEvents = [];
+      state.randomLists = state.randomLists.filter(r => !r.classId);
+      saveState(true, true); render();
     }
 
-    // Sync P2P (PeerJS)
     const syncManager = {
-      peer: null, conn: null, status: 'offline', statusText: 'Hors ligne',
+      peer: null, conn: null, status: 'offline', statusText: 'Non connecté.',
       init(code) {
-        const clean = (code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!clean) return;
+        const clean = (code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        if (!clean || typeof Peer === 'undefined') return;
         state.syncCode = clean; saveState(false, true); this.disconnect(false);
-        this.status = 'connecting'; this.statusText = 'Connexion (' + clean + ')...'; render();
-        if (typeof Peer === 'undefined') { this.status = 'offline'; this.statusText = 'PeerJS indisponible'; return render(); }
-        this.peer = new Peer('eps-suite-' + clean + '-host');
-        this.peer.on('open', () => { this.status = 'connected'; this.statusText = 'En écoute (Hôte ' + clean + ')'; render(); });
-        this.peer.on('connection', (c) => this.bindConn(c));
-        this.peer.on('error', (err) => {
+        this.status = 'connecting'; this.statusText = 'Connexion...'; render();
+        const hostId = 'epspro-host-' + clean, guestId = 'epspro-guest-' + clean + '-' + uid();
+        const p = new Peer(hostId); this.peer = p;
+        p.on('open', () => { this.status = 'connecting'; this.statusText = 'Hôte prêt : ' + clean; render(); });
+        p.on('connection', (c) => this.bindConn(c));
+        p.on('error', (err) => {
           if (err.type === 'unavailable-id') {
-            this.peer = new Peer();
-            this.peer.on('open', () => this.bindConn(this.peer.connect('eps-suite-' + clean + '-host', { reliable: true })));
-          } else { this.status = 'offline'; this.statusText = 'Erreur : ' + err.type; render(); }
+            p.destroy(); const g = new Peer(guestId); this.peer = g;
+            g.on('open', () => this.bindConn(g.connect(hostId, { reliable: true })));
+            g.on('error', () => { this.status = 'offline'; this.statusText = 'Erreur réseau.'; render(); });
+          } else { this.status = 'offline'; this.statusText = 'Erreur P2P.'; render(); }
         });
       },
       bindConn(c) {
         this.conn = c;
-        c.on('open', () => { this.status = 'connected'; this.statusText = 'Synchronisé en direct !'; this.sendState(); render(); });
-        c.on('data', (msg) => { if (msg?.type === 'SYNC_STATE' && msg.payload.updatedAt > state.updatedAt) { state = hydrateState(msg.payload); saveState(false, true); render(); } });
-        c.on('close', () => { this.status = 'offline'; this.statusText = 'Appareil déconnecté'; render(); });
+        c.on('open', () => { this.status = 'connected'; this.statusText = 'Synchronisé (' + state.syncCode + ')'; this.sendState(); render(); });
+        c.on('data', (d) => { if (d?.type === 'SYNC_STATE' && d.payload && d.payload.updatedAt > state.updatedAt) { state = hydrateState(d.payload); saveState(false, true); render(); } });
+        c.on('close', () => { this.status = 'offline'; this.statusText = 'Déconnecté.'; render(); });
       },
       sendState() { if (this.conn?.open) this.conn.send({ type: 'SYNC_STATE', payload: state }); },
-      disconnect(clearCode = true) {
-        if (this.conn) this.conn.close(); if (this.peer) this.peer.destroy();
-        this.conn = this.peer = null; this.status = 'offline'; this.statusText = 'Hors ligne';
-        if (clearCode) { state.syncCode = ''; saveState(false, true); }
-        render();
-      }
+      disconnect(clear = true) { if (this.conn) this.conn.close(); if (this.peer) this.peer.destroy(); this.conn = null; this.peer = null; this.status = 'offline'; this.statusText = 'Non connecté.'; if (clear) { state.syncCode = ''; saveState(false, true); render(); } }
     };
 
-    window.addEventListener('load', () => {
-      checkScheduledAutoBackup(); render();
-      if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 600);
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+      if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
     });
   </script>
 </body>
