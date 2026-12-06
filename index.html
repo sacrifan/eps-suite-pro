@@ -17,7 +17,7 @@
     * { -webkit-tap-highlight-color: transparent; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #e6eef6 url('fond.jpg') center/cover no-repeat fixed;
+      background: #e6eef6 url('fond.jpg?v=2') center/cover no-repeat fixed;
       color: #0f172a;
       overscroll-behavior-y: contain;
     }
@@ -1561,355 +1561,360 @@
     function customTimerInput(id) { const t = state.timers.find(x => x.id === id), v = t ? prompt('Secondes :', Math.round(t.durationMs / 1000)) : null; if (v && Number(v) > 0) setTimerPreset(id, Number(v) * 1000); }
 
     setInterval(() => {
-      let needRender = false;
+      if (ui.view !== 'chrono') return;
+      let changed = false;
       state.timers.forEach(t => {
-        if (!t.running) return;
-        const cur = getTimerCurrentMs(t);
-        if (t.mode === 'timer' && cur <= 0) { t.running = false; t.startedAt = null; t.elapsedMs = t.durationMs; t.alerted = true; beepAlert(); saveState(); needRender = true; }
-        else if (ui.view === 'chrono') { const el = $('timer-val-' + t.id); if (el) el.textContent = formatMs(cur); }
+        const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id);
+        if (el) el.textContent = formatMs(cur);
+        if (t.mode === 'timer' && t.running && cur <= 0) { t.running = false; t.startedAt = null; t.elapsedMs = t.durationMs; t.alerted = true; beepAlert(); changed = true; }
       });
-      if (needRender && ui.view === 'chrono') render();
+      if (changed) { saveState(); render(); }
     }, 100);
 
-    // Aléatoire
-    function createRandomList() { const n = prompt('Nom :'); if (n?.trim()) { const l = { id: 'rl_' + uid(), name: n.trim(), items: ['Élève 1', 'Élève 2', 'Élève 3'] }; state.randomLists.push(l); state.activeRandomListId = l.id; saveState(); render(); } }
-    function deleteRandomList(id) { const l = state.randomLists.find(x => x.id === id); if (l && confirm(`Supprimer "${l.name}" ?`)) { state.randomLists = state.randomLists.filter(x => x.id !== id); if (state.activeRandomListId === id) state.activeRandomListId = state.randomLists[0]?.id || ''; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
-    function importClassToRandom() {
-      const c = getActiveClass(); if (!c || !c.students.length) return;
-      const items = c.students.map(s => `${s.lastName} ${s.firstName}`.trim());
-      let l = state.randomLists.find(x => x.classId === c.id || x.name === 'Élèves - ' + c.name);
-      if (l) { l.classId = c.id; l.name = 'Élèves - ' + c.name; l.items = items; }
-      else { l = { id: 'rl_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items }; state.randomLists.push(l); }
-      state.activeRandomListId = l.id; ui.rndExcluded = []; saveState(); render();
-    }
-    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = l ? prompt('Nouvel élément :') : null; if (v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
+    // Roue Aléatoire
     function drawWheelCanvas() {
-      const c = $('wheel-canvas'); if (!c) return;
-      const list = state.randomLists.find(l => l.id === state.activeRandomListId);
-      const items = list ? (ui.rndNoRepeat ? list.items.filter((_, i) => !ui.rndExcluded.includes(i)) : list.items) : [];
-      const ctx = c.getContext('2d'), cx = c.width / 2, cy = c.height / 2, r = cx - 10; ctx.clearRect(0, 0, c.width, c.height);
+      const cv = $('wheel-canvas'), list = state.randomLists.find(l => l.id === state.activeRandomListId) || state.randomLists[0];
+      if (!cv || !list) return;
+      const ctx = cv.getContext('2d'), items = ui.rndNoRepeat ? list.items.filter((_, i) => !ui.rndExcluded.includes(i)) : list.items;
+      const cx = cv.width / 2, cy = cv.height / 2, r = cx - 8; ctx.clearRect(0, 0, cv.width, cv.height);
       if (!items.length) return;
-      const slice = (Math.PI * 2) / items.length, palette = ['#0284c7', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
-      items.forEach((it, i) => {
-        const a0 = ui.rndWheelAngle + i * slice, a1 = a0 + slice;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0, a1); ctx.fillStyle = palette[i % palette.length]; ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(a0 + slice / 2); ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right'; ctx.fillText(it.slice(0, 16), r - 14, 4); ctx.restore();
+      const arc = (2 * Math.PI) / items.length, pal = ['#0284c7', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+      items.forEach((lbl, i) => {
+        const a = ui.rndWheelAngle + i * arc; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a, a + arc); ctx.closePath();
+        ctx.fillStyle = pal[i % pal.length]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(a + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(lbl.length > 14 ? lbl.slice(0, 13) + '…' : lbl, r - 14, 5); ctx.restore();
       });
     }
     function spinRandomizer() {
-      const list = state.randomLists.find(l => l.id === state.activeRandomListId); if (!list || ui.rndSpinning) return;
-      const avail = list.items.map((it, idx) => ({ it, idx })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.idx)); if (!avail.length) return;
-      ui.rndSpinning = true; ui.rndWinner = null; const chosen = avail[Math.floor(Math.random() * avail.length)];
+      const list = state.randomLists.find(l => l.id === state.activeRandomListId) || state.randomLists[0]; if (!list || ui.rndSpinning) return;
+      const pool = list.items.map((v, i) => ({ v, i })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.i)); if (!pool.length) return;
+      ui.rndSpinning = true; ui.rndWinner = null; render();
+      const chosen = pool[Math.floor(Math.random() * pool.length)], winPos = pool.indexOf(chosen);
       if (ui.rndMode === 'wheel') {
-        const slice = (Math.PI * 2) / avail.length, pos = avail.findIndex(x => x.idx === chosen.idx), start = ui.rndWheelAngle;
-        const target = start + Math.PI * 10 + (((-Math.PI / 2 - (pos + 0.5) * slice - start) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        const t0 = performance.now();
-        const anim = (now) => { const p = Math.min(1, (now - t0) / 2600); ui.rndWheelAngle = start + (target - start) * (1 - Math.pow(1 - p, 3)); drawWheelCanvas(); if (p < 1) requestAnimationFrame(anim); else { ui.rndSpinning = false; ui.rndWinner = chosen.it; if (ui.rndNoRepeat) ui.rndExcluded.push(chosen.idx); if (ui.rndSound) beepAlert(); render(); } };
-        requestAnimationFrame(anim);
+        const arc = (2 * Math.PI) / pool.length, startA = ui.rndWheelAngle, targetA = startA + 5 * 2 * Math.PI + ((1.5 * Math.PI - (winPos * arc + arc / 2) - startA) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), t0 = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / 2800), ease = 1 - Math.pow(1 - p, 3);
+          ui.rndWheelAngle = startA + (targetA - startA) * ease; drawWheelCanvas();
+          if (p < 1) requestAnimationFrame(step);
+          else { ui.rndSpinning = false; ui.rndWinner = chosen.v; if (ui.rndNoRepeat) ui.rndExcluded.push(chosen.i); if (ui.rndSound) beepAlert(); render(); }
+        };
+        requestAnimationFrame(step);
       } else {
-        let step = 0; const iv = setInterval(() => { ui.rndHighlightIdx = step % avail.length; render(); if (++step > 20) { clearInterval(iv); ui.rndSpinning = false; ui.rndHighlightIdx = avail.findIndex(x => x.idx === chosen.idx); ui.rndWinner = chosen.it; if (ui.rndNoRepeat) ui.rndExcluded.push(chosen.idx); if (ui.rndSound) beepAlert(); render(); } }, 85);
+        let ticks = 0; const iv = setInterval(() => { ui.rndHighlightIdx = ticks % pool.length; ticks++; if (ui.rndSound) beepAlert(); render(); if (ticks > 20) { clearInterval(iv); ui.rndHighlightIdx = winPos; ui.rndSpinning = false; ui.rndWinner = chosen.v; if (ui.rndNoRepeat) ui.rndExcluded.push(chosen.i); render(); } }, 95);
       }
     }
+    function createRandomList() { const n = prompt('Nom de la liste :'); if (n?.trim()) { const l = { id: 'rnd_' + uid(), name: n.trim(), items: ['Élément 1', 'Élément 2', 'Élément 3'] }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
+    function deleteRandomList(id) { const l = state.randomLists.find(x => x.id === id); if (l && confirm(`Supprimer la liste "${l.name}" ?`)) { state.randomLists = state.randomLists.filter(x => x.id !== id); if (state.activeRandomListId === id) state.activeRandomListId = state.randomLists[0]?.id || ''; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
+    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId) || state.randomLists[0], v = l ? prompt('Nouvel élément :') : null; if (v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
+    function importClassToRandom() { const c = getActiveClass(); if (c && c.students.length) { const l = { id: 'rnd_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) }; state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render(); } }
 
     // Plaquette Coach
-    let coachGesture = null;
-    function getCoachCoords(e) { const stage = $('coach-board-stage'), rect = stage.getBoundingClientRect(), pt = e.touches ? e.touches[0] : e; return { x: Math.max(2, Math.min(98, ((pt.clientX - rect.left) / rect.width) * 100)), y: Math.max(3, Math.min(97, ((pt.clientY - rect.top) / rect.height) * 100)) }; }
+    let coachDragTokenId = null, coachActiveStroke = null;
+    function getCoachBoardCoords(e) { const stage = $('coach-board-stage'); if (!stage) return { xPct: 50, yPct: 50, cx: 500, cy: 312 }; const rect = stage.getBoundingClientRect(), pt = e.touches?.[0] || e; const rx = Math.min(1, Math.max(0, (pt.clientX - rect.left) / rect.width)), ry = Math.min(1, Math.max(0, (pt.clientY - rect.top) / rect.height)); return { xPct: rx * 100, yPct: ry * 100, cx: rx * 1000, cy: ry * 625 }; }
     function addCoachToken(team) {
       const cb = state.coachBoard;
-      if (team === 'ball') { const exist = cb.tokens.find(t => t.team === 'ball'); if (exist) { exist.x = 50; exist.y = 50; } else cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 }); }
-      else { const n = cb.tokens.filter(t => t.team === team).length + 1; cb.tokens.push({ id: 'tk_' + uid(), team, label: String(n), x: team === 'blue' ? 28 : 72, y: Math.min(88, 16 + ((n - 1) % 7) * 11) }); }
+      if (team === 'ball') { const ex = cb.tokens.find(t => t.team === 'ball'); if (ex) { ex.x = 50; ex.y = 50; } else cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 }); }
+      else { const same = cb.tokens.filter(t => t.team === team); if (same.length >= 15) return; cb.tokens.push({ id: 'tk_' + uid(), team, label: String(same.length + 1), x: team === 'blue' ? 30 + (same.length % 3) * 5 : 62 + (same.length % 3) * 5, y: 20 + Math.floor(same.length / 3) * 14 }); }
       saveState(); render();
     }
-    function removeCoachToken(team) { const cb = state.coachBoard; for (let i = cb.tokens.length - 1; i >= 0; i--) if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); saveState(); return render(); } }
-    function undoCoachDrawing() { const cb = state.coachBoard; if (cb.strokes.length) cb.strokes.pop(); else if (cb.texts.length) cb.texts.pop(); saveState(); drawCoachCanvas(); }
-    function onCoachTokenDown(e, id) { if (ui.coachTool !== 'move') return; e.stopPropagation(); e.preventDefault(); coachGesture = { mode: 'token', id }; }
+    function removeCoachToken(team) { const cb = state.coachBoard; for (let i = cb.tokens.length - 1; i >= 0; i--) if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); break; } saveState(); render(); }
+    function undoCoachDrawing() { const cb = state.coachBoard; if (cb.texts.length) cb.texts.pop(); else if (cb.strokes.length) cb.strokes.pop(); saveState(); drawCoachCanvas(); }
+    function onCoachTokenDown(e, id) { if (ui.coachTool !== 'move') return; e.stopPropagation(); coachDragTokenId = id; }
     function onCoachStageDown(e) {
-      const pt = getCoachCoords(e);
-      if (ui.coachTool === 'draw') { e.preventDefault(); const st = { color: ui.coachPenColor, dashed: ui.coachDashed, points: [pt] }; state.coachBoard.strokes.push(st); coachGesture = { mode: 'draw', stroke: st }; drawCoachCanvas(); }
-      else if (ui.coachTool === 'text') { const txt = prompt('Texte tactique :'); if (txt?.trim()) { state.coachBoard.texts.push({ x: pt.x, y: pt.y, text: txt.trim(), color: ui.coachPenColor }); saveState(); drawCoachCanvas(); } }
+      if (ui.coachTool === 'move') return;
+      e.preventDefault(); const { cx, cy } = getCoachBoardCoords(e);
+      if (ui.coachTool === 'text') { const txt = prompt('Texte tactique :'); if (txt?.trim()) { state.coachBoard.texts.push({ x: cx, y: cy, text: txt.trim(), color: ui.coachPenColor }); saveState(); drawCoachCanvas(); } return; }
+      if (ui.coachTool === 'draw') { coachActiveStroke = { color: ui.coachPenColor, dashed: ui.coachDashed, points: [{ x: cx, y: cy }] }; state.coachBoard.strokes.push(coachActiveStroke); drawCoachCanvas(); }
     }
     function onCoachStageMove(e) {
-      if (!coachGesture) return; e.preventDefault(); const pt = getCoachCoords(e);
-      if (coachGesture.mode === 'token') { const tk = state.coachBoard.tokens.find(t => t.id === coachGesture.id); if (tk) { tk.x = pt.x; tk.y = pt.y; const el = $('coach-tk-' + tk.id); if (el) { el.style.left = pt.x + '%'; el.style.top = pt.y + '%'; } } }
-      else if (coachGesture.mode === 'draw') { coachGesture.stroke.points.push(pt); drawCoachCanvas(); }
+      if (!coachDragTokenId && !coachActiveStroke) return;
+      e.preventDefault(); const { xPct, yPct, cx, cy } = getCoachBoardCoords(e);
+      if (coachDragTokenId) { const tk = state.coachBoard.tokens.find(t => t.id === coachDragTokenId); if (tk) { tk.x = xPct; tk.y = yPct; const el = $('coach-tk-' + tk.id); if (el) { el.style.left = xPct + '%'; el.style.top = yPct + '%'; } } }
+      else if (coachActiveStroke) { coachActiveStroke.points.push({ x: cx, y: cy }); drawCoachCanvas(); }
     }
-    function onCoachStageUp() { if (coachGesture) { coachGesture = null; saveState(); } }
+    function onCoachStageUp() { if (coachDragTokenId || coachActiveStroke) { coachDragTokenId = null; coachActiveStroke = null; saveState(); drawCoachCanvas(); } }
+
     function drawCoachCanvas() {
-      const c = $('coach-canvas'); if (!c) return;
-      const ctx = c.getContext('2d'), W = c.width, H = c.height, cb = state.coachBoard;
-      const sp = APP_CONFIG.sports.find(s => s.id === cb.sport) || APP_CONFIG.sports[0];
-      ctx.fillStyle = sp.bg; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 4; ctx.setLineDash([]);
-      const pad = 42, cw = W - pad * 2, ch = H - pad * 2;
-      if (cb.sport !== 'demi') ctx.strokeRect(pad, pad, cw, ch);
-      if (cb.sport === 'handball' || cb.sport === 'futsal') {
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        ctx.beginPath(); ctx.arc(W / 2, H / 2, 65, 0, Math.PI * 2); ctx.stroke();
-        [pad, W - pad].forEach((gx, idx) => { const dir = idx === 0 ? 1 : -1; ctx.beginPath(); ctx.arc(gx, H / 2, 150, dir === 1 ? -Math.PI / 2 : Math.PI / 2, dir === 1 ? Math.PI / 2 : -Math.PI / 2); ctx.stroke(); ctx.setLineDash([10, 10]); ctx.beginPath(); ctx.arc(gx, H / 2, 225, dir === 1 ? -Math.PI / 2 : Math.PI / 2, dir === 1 ? Math.PI / 2 : -Math.PI / 2); ctx.stroke(); ctx.setLineDash([]); });
-      } else if (cb.sport === 'basket') {
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        ctx.beginPath(); ctx.arc(W / 2, H / 2, 65, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeRect(pad, H / 2 - 75, 165, 150); ctx.strokeRect(W - pad - 165, H / 2 - 75, 165, 150);
-        ctx.beginPath(); ctx.arc(pad + 50, H / 2, 200, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(W - pad - 50, H / 2, 200, Math.PI / 2, -Math.PI / 2); ctx.stroke();
-      } else if (cb.sport === 'foot') {
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        ctx.beginPath(); ctx.arc(W / 2, H / 2, 75, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeRect(pad, H / 2 - 140, 155, 280); ctx.strokeRect(W - pad - 155, H / 2 - 140, 155, 280);
-      } else if (cb.sport === 'badminton') {
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(pad, H / 2); ctx.lineTo(W - pad, H / 2); ctx.stroke();
-        [pad + 36, H - pad - 36].forEach(y => { ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); });
-        [W / 2 - 115, W / 2 + 115, pad + 55, W - pad - 55].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); });
-      } else if (cb.sport === 'volley') {
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        [W / 2 - 145, W / 2 + 145].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); });
-      } else if (cb.sport === 'rugby') {
-        [pad + 95, W - pad - 95, W / 2, W / 2 - 110, W / 2 + 110].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); });
-      } else if (cb.sport === 'demi') {
-        const l = 90, t = 35, w = W - 180, h = H - 70; ctx.strokeRect(l, t, w, h);
-        ctx.strokeRect(W / 2 - 110, t, 220, 215); ctx.beginPath(); ctx.arc(W / 2, t + 215, 75, 0, Math.PI); ctx.stroke();
-        ctx.beginPath(); ctx.arc(W / 2, t + 65, 280, 0.12 * Math.PI, 0.88 * Math.PI); ctx.stroke();
+      const cv = $('coach-canvas'); if (!cv) return;
+      const ctx = cv.getContext('2d'), w = 1000, h = 625, m = 45, sp = state.coachBoard.sport;
+      const sportObj = APP_CONFIG.sports.find(s => s.id === sp) || APP_CONFIG.sports[0];
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = sportObj.bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.setLineDash([]);
+
+      if (sp === 'handball') {
+        ctx.strokeRect(m, m, w - 2 * m, h - 2 * m); ctx.beginPath(); ctx.moveTo(w / 2, m); ctx.lineTo(w / 2, h - m); ctx.stroke();
+        ctx.beginPath(); ctx.arc(m, h / 2, 130, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - m, h / 2, 130, Math.PI / 2, -Math.PI / 2); ctx.stroke();
+        ctx.save(); ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.arc(m, h / 2, 195, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - m, h / 2, 195, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.restore();
+        ctx.fillStyle = '#fff'; ctx.fillRect(m - 12, h / 2 - 36, 12, 72); ctx.fillRect(w - m, h / 2 - 36, 12, 72);
+      } else if (sp === 'basket') {
+        ctx.strokeRect(m, m, w - 2 * m, h - 2 * m); ctx.beginPath(); ctx.moveTo(w / 2, m); ctx.lineTo(w / 2, h - m); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w / 2, h / 2, 65, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeRect(m, h / 2 - 75, 165, 150); ctx.strokeRect(w - m - 165, h / 2 - 75, 165, 150);
+        ctx.beginPath(); ctx.arc(m + 35, h / 2, 215, -Math.PI / 2.25, Math.PI / 2.25); ctx.stroke(); ctx.beginPath(); ctx.arc(w - m - 35, h / 2, 215, Math.PI - Math.PI / 2.25, Math.PI + Math.PI / 2.25); ctx.stroke();
+      } else if (sp === 'foot' || sp === 'futsal') {
+        ctx.strokeRect(m, m, w - 2 * m, h - 2 * m); ctx.beginPath(); ctx.moveTo(w / 2, m); ctx.lineTo(w / 2, h - m); ctx.stroke();
+        ctx.beginPath(); ctx.arc(w / 2, h / 2, sp === 'futsal' ? 58 : 80, 0, Math.PI * 2); ctx.stroke();
+        if (sp === 'futsal') { ctx.beginPath(); ctx.arc(m, h / 2, 130, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(w - m, h / 2, 130, Math.PI / 2, -Math.PI / 2); ctx.stroke(); }
+        else { ctx.strokeRect(m, h / 2 - 145, 145, 290); ctx.strokeRect(w - m - 145, h / 2 - 145, 145, 290); ctx.strokeRect(m, h / 2 - 68, 52, 136); ctx.strokeRect(w - m - 52, h / 2 - 68, 52, 136); }
+      } else if (sp === 'badminton') {
+        ctx.strokeRect(m + 30, m + 15, w - 2 * m - 60, h - 2 * m - 30); ctx.strokeRect(m + 30, m + 45, w - 2 * m - 60, h - 2 * m - 90);
+        ctx.beginPath(); ctx.moveTo(w / 2, m + 15); ctx.lineTo(w / 2, h - m - 15); ctx.moveTo(w / 2 - 135, m + 15); ctx.lineTo(w / 2 - 135, h - m - 15); ctx.moveTo(w / 2 + 135, m + 15); ctx.lineTo(w / 2 + 135, h - m - 15); ctx.moveTo(m + 30, h / 2); ctx.lineTo(w / 2 - 135, h / 2); ctx.moveTo(w / 2 + 135, h / 2); ctx.lineTo(w - m - 30, h / 2); ctx.stroke();
+      } else if (sp === 'volley') {
+        ctx.strokeRect(m + 20, m + 15, w - 2 * m - 40, h - 2 * m - 30); ctx.beginPath(); ctx.moveTo(w / 2, m + 15); ctx.lineTo(w / 2, h - m - 15); ctx.stroke();
+        ctx.save(); ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.moveTo(w / 2 - 145, m + 15); ctx.lineTo(w / 2 - 145, h - m - 15); ctx.moveTo(w / 2 + 145, m + 15); ctx.lineTo(w / 2 + 145, h - m - 15); ctx.stroke(); ctx.restore();
+      } else if (sp === 'rugby') {
+        ctx.strokeRect(m, m, w - 2 * m, h - 2 * m); [w / 2, m + 85, w - m - 85, m + 235, w - m - 235].forEach(x => { ctx.beginPath(); ctx.moveTo(x, m); ctx.lineTo(x, h - m); ctx.stroke(); });
+      } else if (sp === 'demi') {
+        ctx.strokeRect(m + 60, m, w - 2 * m - 120, h - m); ctx.strokeRect(w / 2 - 110, m, 220, 220); ctx.beginPath(); ctx.arc(w / 2, m + 220, 110, 0, Math.PI); ctx.stroke(); ctx.beginPath(); ctx.arc(w / 2, m + 55, 310, 0.12 * Math.PI, 0.88 * Math.PI); ctx.stroke();
       }
-      (cb.strokes || []).forEach(st => {
+
+      state.coachBoard.strokes.forEach(st => {
         if (!st.points || st.points.length < 2) return;
-        ctx.save(); ctx.strokeStyle = st.color || '#fff'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        if (st.dashed) ctx.setLineDash([14, 12]);
-        ctx.beginPath(); st.points.forEach((p, idx) => { const px = (p.x / 100) * W, py = (p.y / 100) * H; idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }); ctx.stroke();
-        const a = st.points[st.points.length - 2], b = st.points[st.points.length - 1], ax = (a.x / 100) * W, ay = (a.y / 100) * H, bx = (b.x / 100) * W, by = (b.y / 100) * H, ang = Math.atan2(by - ay, bx - ax);
-        ctx.setLineDash([]); ctx.fillStyle = st.color || '#fff'; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - 18 * Math.cos(ang - 0.45), by - 18 * Math.sin(ang - 0.45)); ctx.lineTo(bx - 18 * Math.cos(ang + 0.45), by - 18 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = st.color; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash(st.dashed ? [14, 12] : []);
+        ctx.beginPath(); ctx.moveTo(st.points[0].x, st.points[0].y);
+        for (let i = 1; i < st.points.length; i++) ctx.lineTo(st.points[i].x, st.points[i].y);
+        ctx.stroke();
+        const p2 = st.points[st.points.length - 1], p1 = st.points[Math.max(0, st.points.length - 4)], ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        ctx.setLineDash([]); ctx.fillStyle = st.color; ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p2.x - 18 * Math.cos(ang - 0.45), p2.y - 18 * Math.sin(ang - 0.45)); ctx.lineTo(p2.x - 18 * Math.cos(ang + 0.45), p2.y - 18 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
       });
-      (cb.texts || []).forEach(tx => { ctx.save(); ctx.font = '900 22px sans-serif'; ctx.fillStyle = tx.color || '#fff'; ctx.strokeStyle = 'rgba(15,23,42,0.85)'; ctx.lineWidth = 5; const px = (tx.x / 100) * W, py = (tx.y / 100) * H; ctx.strokeText(tx.text, px, py); ctx.fillText(tx.text, px, py); ctx.restore(); });
+      state.coachBoard.texts.forEach(tx => { ctx.save(); ctx.font = '900 22px sans-serif'; ctx.fillStyle = tx.color; ctx.strokeStyle = 'rgba(15,23,42,0.85)'; ctx.lineWidth = 4; ctx.strokeText(tx.text, tx.x, tx.y); ctx.fillText(tx.text, tx.x, tx.y); ctx.restore(); });
     }
 
-    // Drag & Drop unifié (Groupes & Agenda)
+    // Drag & Drop (Groupes & Agenda)
     const dnd = {
-      payload: null, ghost: null, activeZone: null,
-      dragStart(e, payload) { this.payload = payload; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', JSON.stringify(payload)); } },
-      over(e) { e.preventDefault(); const z = e.currentTarget; if (this.activeZone && this.activeZone !== z) this.activeZone.classList.remove('drop-target-active'); this.activeZone = z; z.classList.add('drop-target-active'); },
-      leave(e) { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop-target-active'); },
-      drop(e, zoneType, zoneVal) { e.preventDefault(); this.clear(); let p = this.payload; if (!p && e.dataTransfer) { try { p = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (err) {} } this.payload = null; if (p) this.execute(p, zoneType, zoneVal); },
-      execute(p, zoneType, zoneVal) { if (p.kind === 'group' && zoneType === 'group') assignStudentToGroup(p.id, zoneVal); else if (p.kind === 'agenda' && zoneType === 'agenda') handleAgendaPresetTrigger(p.catId, p.title, zoneVal); },
-      clear() { document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); this.activeZone = null; if (this.ghost) { this.ghost.remove(); this.ghost = null; } },
-      touchStart(e, payload) {
-        if (['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName) || (e.target.tagName === 'BUTTON' && !e.target.hasAttribute('draggable'))) return;
-        const t0 = e.touches[0], sx = t0.clientX, sy = t0.clientY; let started = false;
-        const onMove = (ev) => {
-          const t = ev.touches[0];
-          if (!started) { if (Math.hypot(t.clientX - sx, t.clientY - sy) < 10) return; started = true; this.payload = payload; this.ghost = document.createElement('div'); this.ghost.style.cssText = `position:fixed;z-index:9999;pointer-events:none;padding:6px 12px;border-radius:12px;font-weight:800;font-size:12px;color:#fff;background:${payload.color || '#0f172a'};box-shadow:0 10px 25px rgba(0,0,0,0.3);transform:translate(-50%,-50%);`; this.ghost.textContent = payload.label || 'Déplacer'; document.body.appendChild(this.ghost); }
-          ev.preventDefault(); this.ghost.style.left = t.clientX + 'px'; this.ghost.style.top = t.clientY + 'px';
-          const el = document.elementFromPoint(t.clientX, t.clientY), z = el?.closest(`[data-drop-zone="${payload.kind}"]`);
-          if (this.activeZone && this.activeZone !== z) this.activeZone.classList.remove('drop-target-active');
-          this.activeZone = z; if (z) z.classList.add('drop-target-active');
-        };
-        const onEnd = () => { window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onEnd); if (started) { const z = this.activeZone, p = this.payload; this.clear(); this.payload = null; if (z && p) this.execute(p, z.dataset.dropZone, z.dataset.dropVal); } };
-        window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onEnd);
+      payload: null, ghost: null, touchTimer: null, touchActive: false, startX: 0, startY: 0,
+      dragStart(e, p) { this.payload = p; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', JSON.stringify(p)); } },
+      over(e) { e.preventDefault(); e.currentTarget.classList.add('drop-target-active'); },
+      leave(e) { e.currentTarget.classList.remove('drop-target-active'); },
+      drop(e, zone, val) { e.preventDefault(); const p = this.payload || JSON.parse(e.dataTransfer?.getData('text/plain') || 'null'); this.clear(); if (p) this.execute(p, zone, val); },
+      touchStart(e, p) {
+        if (e.target.closest('button,select,input,textarea')) return;
+        const t = e.touches[0]; this.startX = t.clientX; this.startY = t.clientY;
+        this.touchTimer = setTimeout(() => {
+          this.touchActive = true; this.payload = p; if (navigator.vibrate) navigator.vibrate(25);
+          this.ghost = document.createElement('div'); this.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-2 rounded-xl text-white font-black text-xs shadow-2xl';
+          this.ghost.style.background = p.color || '#2563eb'; this.ghost.style.left = (t.clientX - 40) + 'px'; this.ghost.style.top = (t.clientY - 36) + 'px';
+          this.ghost.textContent = p.label || 'Déplacer'; document.body.appendChild(this.ghost);
+        }, 210);
+      },
+      clear() { clearTimeout(this.touchTimer); this.touchTimer = null; this.touchActive = false; this.payload = null; if (this.ghost) { this.ghost.remove(); this.ghost = null; } document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); },
+      execute(p, zone, val) {
+        if (p.kind === 'group' && zone === 'group') assignStudentToGroup(p.id, val);
+        else if (p.kind === 'agenda' && zone === 'agenda') handleAgendaPresetTrigger(p.catId, p.title, val);
       }
     };
+    document.addEventListener('touchmove', (e) => {
+      if (!dnd.touchActive) { if (dnd.touchTimer && (Math.abs(e.touches[0].clientX - dnd.startX) > 10 || Math.abs(e.touches[0].clientY - dnd.startY) > 10)) dnd.clear(); return; }
+      e.preventDefault(); const t = e.touches[0];
+      if (dnd.ghost) { dnd.ghost.style.left = (t.clientX - 40) + 'px'; dnd.ghost.style.top = (t.clientY - 36) + 'px'; }
+      document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active'));
+      const dz = document.elementFromPoint(t.clientX, t.clientY)?.closest('[data-drop-zone]');
+      if (dz && dz.dataset.dropZone === dnd.payload?.kind) dz.classList.add('drop-target-active');
+    }, { passive: false });
+    document.addEventListener('touchend', (e) => {
+      if (!dnd.touchActive) { dnd.clear(); return; }
+      const t = e.changedTouches[0], dz = document.elementFromPoint(t.clientX, t.clientY)?.closest('[data-drop-zone]');
+      const p = dnd.payload, z = dz?.dataset.dropZone, v = dz?.dataset.dropVal; dnd.clear();
+      if (p && dz && z === p.kind) dnd.execute(p, z, v);
+    });
 
-    // Gestionnaire de redimensionnement & réorganisation des colonnes
-    function getFolderColWidth(folder, key, fallbackPx) { return Math.max(48, Math.min(440, Number(folder?.colWidths?.[key]) || fallbackPx)); }
+    // Redimensionnement & Réorganisation des colonnes de tableau
+    const getFolderColWidth = (folder, key, fallbackPx) => Math.max(52, Math.min(480, Number(folder?.colWidths?.[key]) || fallbackPx));
     const colManager = {
+      resizing: null, dragging: null,
       startResize(e, key, fallbackPx) {
         e.stopPropagation(); e.preventDefault();
         const f = getActiveFolder(getActiveClass()); if (!f) return;
-        f.colWidths = f.colWidths || {};
-        const sx = e.touches ? e.touches[0].clientX : e.clientX, startW = getFolderColWidth(f, key, fallbackPx);
-        let curW = startW;
-        const apply = (w) => { document.querySelectorAll(`[data-col-key="${CSS.escape(key)}"]`).forEach(el => { el.style.width = w + 'px'; el.style.minWidth = w + 'px'; el.style.maxWidth = w + 'px'; }); };
-        const onMove = (ev) => { ev.preventDefault(); curW = Math.round(Math.max(48, Math.min(440, startW + ((ev.touches ? ev.touches[0].clientX : ev.clientX) - sx)))); apply(curW); };
-        const onEnd = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onEnd); window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onEnd); f.colWidths[key] = curW; saveState(); };
-        window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onEnd); window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onEnd);
+        const x = e.touches ? e.touches[0].clientX : e.clientX;
+        this.resizing = { key, startX: x, startW: getFolderColWidth(f, key, fallbackPx) };
       },
       startDrag(e, kind, key, label) {
-        if (e.target.closest('.col-resize-handle') || e.target.closest('button')) return;
-        const pt0 = e.touches ? e.touches[0] : e, sx = pt0.clientX, sy = pt0.clientY;
-        let started = false, ghost = null, targetTh = null;
-        const clearH = () => { document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target')); if (ghost) { ghost.remove(); ghost = null; } };
-        const onMove = (ev) => {
-          const pt = ev.touches ? ev.touches[0] : ev;
-          if (!started) { if (Math.hypot(pt.clientX - sx, pt.clientY - sy) < 9) return; started = true; ghost = document.createElement('div'); ghost.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;padding:6px 12px;border-radius:10px;font-weight:800;font-size:12px;color:#fff;background:#1e293b;box-shadow:0 8px 20px rgba(0,0,0,0.3);transform:translate(-50%,-50%);'; ghost.textContent = '⇄ ' + label; document.body.appendChild(ghost); }
-          ev.preventDefault(); ghost.style.left = pt.clientX + 'px'; ghost.style.top = pt.clientY + 'px';
-          const el = document.elementFromPoint(pt.clientX, pt.clientY), th = el?.closest(`th[data-drag-kind="${kind}"]`);
-          if (targetTh && targetTh !== th) targetTh.classList.remove('col-drag-target');
-          targetTh = (th && th.dataset.colKey !== key) ? th : null;
-          if (targetTh) targetTh.classList.add('col-drag-target');
-        };
-        const onEnd = () => {
-          window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onEnd); window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onEnd);
-          const toKey = targetTh?.dataset.colKey; clearH();
-          if (started && toKey && toKey !== key) {
-            const f = getActiveFolder(getActiveClass());
-            if (f && kind === 'grade') { const a = f.columns.findIndex(c => c.id === key), b = f.columns.findIndex(c => c.id === toKey); if (a !== -1 && b !== -1) { const [m] = f.columns.splice(a, 1); f.columns.splice(b, 0, m); saveState(); render(); } }
-            else if (f && kind === 'attendance') { const a = f.attendanceDates.indexOf(key), b = f.attendanceDates.indexOf(toKey); if (a !== -1 && b !== -1) { const [m] = f.attendanceDates.splice(a, 1); f.attendanceDates.splice(b, 0, m); saveState(); render(); } }
-          }
-        };
-        window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onEnd); window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onEnd);
+        if (e.target.closest('button,input,select,.col-resize-handle')) return;
+        const pt = e.touches ? e.touches[0] : e;
+        this.dragging = { kind, fromKey: key, targetKey: null, label, startX: pt.clientX, startY: pt.clientY, active: false, ghost: null };
+      },
+      clearDrag() {
+        if (this.dragging?.ghost) this.dragging.ghost.remove();
+        document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
+        this.dragging = null;
       }
     };
+    const onColPointerMove = (e) => {
+      if (colManager.resizing) {
+        if (e.cancelable) e.preventDefault();
+        const pt = e.touches ? e.touches[0] : e, f = getActiveFolder(getActiveClass()); if (!f) return;
+        const newW = Math.max(52, Math.min(480, Math.round(colManager.resizing.startW + (pt.clientX - colManager.resizing.startX))));
+        f.colWidths = f.colWidths || {}; f.colWidths[colManager.resizing.key] = newW;
+        document.querySelectorAll(`[data-col-key="${CSS.escape(colManager.resizing.key)}"]`).forEach(el => { el.style.width = newW + 'px'; el.style.minWidth = newW + 'px'; el.style.maxWidth = newW + 'px'; });
+        return;
+      }
+      if (colManager.dragging) {
+        const pt = e.touches ? e.touches[0] : e, d = colManager.dragging;
+        if (!d.active) {
+          if (Math.hypot(pt.clientX - d.startX, pt.clientY - d.startY) < 8) return;
+          d.active = true; d.ghost = document.createElement('div');
+          d.ghost.className = 'fixed z-[999] pointer-events-none px-3 py-1.5 rounded-xl bg-blue-600 text-white font-black text-xs shadow-xl';
+          d.ghost.textContent = '⇄ ' + d.label; document.body.appendChild(d.ghost);
+        }
+        if (e.cancelable) e.preventDefault();
+        if (d.ghost) { d.ghost.style.left = (pt.clientX - 35) + 'px'; d.ghost.style.top = (pt.clientY - 30) + 'px'; }
+        document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
+        const th = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('th[data-drag-kind]');
+        if (th && th.dataset.dragKind === d.kind && th.dataset.colKey !== d.fromKey) { th.classList.add('col-drag-target'); d.targetKey = th.dataset.colKey; }
+        else d.targetKey = null;
+      }
+    };
+    const onColPointerUp = () => {
+      if (colManager.resizing) { colManager.resizing = null; saveState(); return; }
+      if (colManager.dragging) {
+        const d = colManager.dragging, f = getActiveFolder(getActiveClass());
+        if (d.active && d.targetKey && f) {
+          if (d.kind === 'grade') { const from = f.columns.findIndex(c => c.id === d.fromKey), to = f.columns.findIndex(c => c.id === d.targetKey); if (from !== -1 && to !== -1) { const [mv] = f.columns.splice(from, 1); f.columns.splice(to, 0, mv); saveState(); } }
+          else if (d.kind === 'attendance') { const from = f.attendanceDates.indexOf(d.fromKey), to = f.attendanceDates.indexOf(d.targetKey); if (from !== -1 && to !== -1) { const [mv] = f.attendanceDates.splice(from, 1); f.attendanceDates.splice(to, 0, mv); saveState(); } }
+        }
+        colManager.clearDrag(); render();
+      }
+    };
+    document.addEventListener('mousemove', onColPointerMove);
+    document.addEventListener('touchmove', onColPointerMove, { passive: false });
+    document.addEventListener('mouseup', onColPointerUp);
+    document.addEventListener('touchend', onColPointerUp);
 
     // =========================================================================
-    // 9. IMPORT EXCEL (.xlsx, .csv) — COLONNE A À PARTIR DE A2 (NOM Prénom)
+    // 9. IMPORT EXCEL, SAUVEGARDES INTERNES, EXPORT JSON & SYNC P2P
     // =========================================================================
-    function parseNomPrenomCell(rawVal) {
-      const cleaned = String(rawVal ?? '').replace(/\s+/g, ' ').trim();
-      if (!cleaned) return null;
-      const tokens = cleaned.split(' ');
-      if (tokens.length === 1) {
-        return { lastName: tokens[0].toUpperCase(), firstName: '' };
-      }
-      // Regroupe les particules éventuelles du nom de famille ou prend le premier mot comme NOM
-      // et le reste comme Prénom (format standard "NOM Prénom")
-      let splitIdx = 1;
-      while (splitIdx < tokens.length - 1 && tokens[splitIdx] === tokens[splitIdx].toUpperCase() && tokens[splitIdx] !== tokens[splitIdx].toLowerCase()) {
-        splitIdx++;
-      }
-      return {
-        lastName: tokens.slice(0, splitIdx).join(' ').toUpperCase(),
-        firstName: tokens.slice(splitIdx).join(' ')
-      };
-    }
-
     function handleExcelFileUpload(e) {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      if (typeof XLSX === 'undefined') { e.target.value = ''; return alert('Bibliothèque Excel en cours de chargement...'); }
+      const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
+          if (typeof XLSX === 'undefined') return alert('Bibliothèque Excel en cours de chargement...');
           const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-          const rows = [];
-
-          // Lecture exclusive de la colonne A (index 0) à partir de la ligne 2 (A2 => index 1)
-          for (let r = 1; r < aoa.length; r++) {
-            const cellA = Array.isArray(aoa[r]) ? aoa[r][0] : '';
-            const parsed = parseNomPrenomCell(cellA);
-            if (parsed && (parsed.lastName || parsed.firstName)) {
-              rows.push(parsed);
-            }
+          const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false });
+          const parsed = [];
+          for (let i = 1; i < rawRows.length; i++) {
+            const cellA = String(rawRows[i]?.[0] ?? '').trim(); if (!cellA) continue;
+            const parts = cellA.split(/\s+/);
+            parsed.push({ lastName: (parts[0] || '').toUpperCase(), firstName: parts.slice(1).join(' ') });
           }
-
-          if (!rows.length) {
-            e.target.value = '';
-            return alert('Aucun élève trouvé dans la colonne A à partir de la cellule A2 (format attendu : NOM Prénom).');
-          }
-
-          ui.excelImportPreview = {
-            fileName: file.name,
-            suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Nouvelle classe',
-            rows
-          };
+          if (!parsed.length) return alert('Aucun élève détecté dans la colonne A à partir de A2.');
+          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Nouvelle classe', rows: parsed };
           render();
-        } catch (err) {
-          alert('Erreur de lecture du fichier Excel.');
-        }
-        e.target.value = '';
+        } catch (err) { alert('Erreur lecture Excel : ' + err.message); }
       };
       reader.readAsArrayBuffer(file);
     }
-
     function confirmExcelImport(mode) {
       const p = ui.excelImportPreview; if (!p) return;
+      const newStudents = p.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
       if (mode === 'newClass') {
-        const cls = makeEmptyClassShell('cls_' + uid(), ($('excel-new-classname')?.value || '').trim() || p.suggestedClassName);
-        cls.students = p.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
-        state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id;
-      } else {
-        const c = getActiveClass(); if (!c) return;
-        const ex = new Set(c.students.map(s => `${s.lastName}|${s.firstName}`.toLowerCase()));
-        p.rows.forEach(r => { const k = `${r.lastName}|${r.firstName}`.toLowerCase(); if (!ex.has(k)) { c.students.push({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }); ex.add(k); } });
-      }
-      ui.excelImportPreview = null; ui.clsTab = 'grades'; saveState(); render();
+        const name = ($('excel-new-classname')?.value || p.suggestedClassName).trim() || 'Classe importée';
+        const cls = makeEmptyClassShell('cls_' + uid(), name);
+        cls.students = newStudents;
+        state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id; ui.clsTab = 'grades';
+      } else { const c = getActiveClass(); if (c) c.students.push(...newStudents); }
+      ui.excelImportPreview = null; saveState(); render();
     }
 
-    // =========================================================================
-    // 10. SAUVEGARDES INTERNES, EXPORT/IMPORT & SYNCHRONISATION P2P
-    // =========================================================================
     const getInternalBackups = () => { try { return JSON.parse(localStorage.getItem(BACKUPS_KEY) || '[]'); } catch (e) { return []; } };
     const saveInternalBackups = (arr) => { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(arr)); } catch (e) {} };
-    const buildStateSummary = (s) => `${s.classes.length} cl. (${s.classes.reduce((a, c) => a + c.students.length, 0)} él.) · ${s.evaluations.length} grilles · ${s.tournaments.length} tourn. · ${s.atpTournaments.length} ATP`;
-
     function createInternalSnapshot(label = 'Sauvegarde auto', silent = true) {
-      const snaps = getInternalBackups(), max = Math.max(2, Number(state.backupSchedule?.maxSnapshots) || 8);
-      snaps.unshift({ id: 'bk_' + uid(), createdAt: Date.now(), label, summary: buildStateSummary(state), data: JSON.parse(JSON.stringify(state)) });
-      saveInternalBackups(snaps.slice(0, max));
-      if (!silent) alert('Sauvegarde interne créée.');
+      const list = getInternalBackups(), maxKeep = Number(state.backupSchedule?.maxSnapshots) || 8;
+      list.unshift({ id: 'snap_' + uid(), createdAt: Date.now(), label, summary: `${state.classes.length} cl. · ${state.evaluations.length} grilles · ${state.tournaments.length} tourn. · ${state.atpTournaments.length} ATP`, data: JSON.parse(JSON.stringify(state)) });
+      saveInternalBackups(list.slice(0, maxKeep));
+      state.backupSchedule = state.backupSchedule || { frequency: 'daily', maxSnapshots: 8, lastAutoBackupAt: 0 };
+      state.backupSchedule.lastAutoBackupAt = Date.now();
+      saveState(false, true);
+      if (!silent) alert('✅ Sauvegarde interne enregistrée.');
     }
     function restoreInternalSnapshot(id) {
-      const snap = getInternalBackups().find(s => s.id === id);
-      if (!snap || !confirm(`Restaurer "${snap.label}" du ${new Date(snap.createdAt).toLocaleString('fr-FR')} ?`)) return;
-      state = hydrateState(snap.data); saveState(true, true); render();
+      const s = getInternalBackups().find(x => x.id === id);
+      if (s && confirm(`Restaurer la sauvegarde "${s.label}" du ${new Date(s.createdAt).toLocaleString('fr-FR')} ?`)) { state = hydrateState(s.data); saveState(true, true); render(); }
     }
-    function runScheduledAutoBackup() {
+    function checkScheduledAutoBackup() {
       const freq = state.backupSchedule?.frequency || 'daily'; if (freq === 'off') return;
-      const intervals = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 }, minGap = intervals[freq] ?? 86400000, now = Date.now();
-      if (now - (state.backupSchedule.lastAutoBackupAt || 0) >= minGap && (state.classes.length || state.evaluations.length || state.tournaments.length || state.atpTournaments.length || state.agendaEvents.length)) {
-        createInternalSnapshot('Auto (' + freq + ')', true); state.backupSchedule.lastAutoBackupAt = now; saveState(false);
-      }
-    }
-
-    const downloadJSON = (payload, filename) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })); a.download = filename; a.click(); };
-    function exportModuleJSON(modId) {
-      const m = MODULES.find(x => x.id === modId); if (!m?.backupKeys) return;
-      const data = {}; m.backupKeys.forEach(k => data[k] = state[k]);
-      downloadJSON({ app: 'EPS_SUITE_PRO', type: 'module', moduleId: modId, moduleName: m.title, exportedAt: new Date().toISOString(), data }, `eps_${modId}_${todayISO()}.json`);
-    }
-    function exportFullJSON() { downloadJSON({ app: 'EPS_SUITE_PRO', type: 'full', exportedAt: new Date().toISOString(), data: state }, `eps_suite_pro_complet_${todayISO()}.json`); }
-
-    function importAnyJSON(e) {
-      const file = e.target.files?.[0]; if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.target.result); createInternalSnapshot('Avant import fichier', true);
-          if (parsed?.type === 'module' && parsed.moduleId && parsed.data) {
-            const m = MODULES.find(x => x.id === parsed.moduleId);
-            if (!m?.backupKeys || !confirm(`Importer le module "${parsed.moduleName || parsed.moduleId}" ?`)) return;
-            m.backupKeys.forEach(k => { if (parsed.data[k] !== undefined) state[k] = parsed.data[k]; });
-            state = hydrateState(state); saveState(true, true); render(); alert(`Module "${m.title}" importé !`);
-          } else {
-            const raw = (parsed?.type === 'full' && parsed.data) ? parsed.data : parsed;
-            if (!raw || typeof raw !== 'object') return alert('Fichier invalide.');
-            state = hydrateState(raw); saveState(true, true); render(); alert('Sauvegarde complète restaurée !');
-          }
-        } catch (err) { alert('Erreur de lecture JSON.'); }
-      };
-      reader.readAsText(file); e.target.value = '';
+      const elapsed = Date.now() - (Number(state.backupSchedule?.lastAutoBackupAt) || 0);
+      const thresholds = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
+      if (elapsed >= (thresholds[freq] ?? 86400000)) createInternalSnapshot('Sauvegarde automatique (' + freq + ')', true);
     }
 
     function resetSuiviDeClasseNewYear(keepClassNames) {
-      if (!confirm(keepClassNames ? 'Vider tous les élèves, notes, appels et dispenses en conservant les classes ?' : 'Supprimer toutes les classes ?')) return;
-      createInternalSnapshot('Avant nouvelle année (Classes)', true);
-      state.classes = keepClassNames ? state.classes.map(c => makeEmptyClassShell(c.id, c.name)) : [];
-      state.activeClassId = state.classes[0]?.id || ''; ui.activeFolderId = null; saveState(true, true); render();
+      if (!confirm(keepClassNames ? 'Vider tous les élèves, notes, appels et groupes en conservant les noms des classes ?' : 'Supprimer toutes les classes ?')) return;
+      createInternalSnapshot('Avant réinit. Suivi de classe', true);
+      if (keepClassNames) state.classes = state.classes.map(c => makeEmptyClassShell(c.id, c.name));
+      else { state.classes = []; state.activeClassId = ''; }
+      ui.activeFolderId = null; saveState(); render();
     }
     function resetFullNewYearEverything() {
-      if (!confirm('Réinitialiser classes, tournois, ATP et agenda pour la rentrée (les grilles d’évaluation sont conservées) ?')) return;
-      createInternalSnapshot('Avant réinit. complète rentrée', true);
+      if (!confirm('Réinitialiser TOUTES les classes, tournois, ATP et cours/événements de l’agenda ?')) return;
+      createInternalSnapshot('Avant réinit. Nouvelle Année', true);
       Object.assign(state, { classes: [], activeClassId: '', tournaments: [], activeTournamentId: '', atpTournaments: [], activeAtpId: '', agendaEvents: [] });
-      saveState(true, true); render();
+      ui.activeFolderId = null; saveState(); render();
+    }
+
+    function triggerDownloadJSON(payload, filename) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })); a.download = filename; a.click();
+    }
+    function exportFullJSON() { triggerDownloadJSON({ app: 'eps_suite_pro', type: 'full', exportedAt: Date.now(), data: state }, `EPS_Suite_Pro_Complet_${todayISO()}.json`); }
+    function exportModuleJSON(modId) {
+      const mod = MODULES.find(m => m.id === modId); if (!mod?.backupKeys) return;
+      const data = {}; mod.backupKeys.forEach(k => data[k] = state[k]);
+      triggerDownloadJSON({ app: 'eps_suite_pro', type: 'module', moduleId: modId, moduleName: mod.title, exportedAt: Date.now(), data }, `EPS_${mod.title.replace(/\s+/g, '_')}_${todayISO()}.json`);
+    }
+    function importAnyJSON(e) {
+      const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (parsed?.app === 'eps_suite_pro' && parsed.type === 'module' && parsed.data) {
+            if (!confirm(`Importer et remplacer uniquement les données de "${parsed.moduleName || parsed.moduleId}" ?`)) return;
+            createInternalSnapshot('Avant import ' + (parsed.moduleName || parsed.moduleId), true);
+            Object.assign(state, parsed.data); state = hydrateState(state); saveState(); render();
+            return alert(`✅ Données "${parsed.moduleName || parsed.moduleId}" restaurées !`);
+          }
+          const raw = (parsed?.app === 'eps_suite_pro' && parsed.data) ? parsed.data : parsed;
+          if (!raw || typeof raw !== 'object') return alert('Fichier JSON non reconnu.');
+          if (!confirm("Remplacer l'intégralité de vos données par cette sauvegarde ?")) return;
+          createInternalSnapshot('Avant restauration complète', true);
+          state = hydrateState(raw); saveState(); render(); alert('✅ Sauvegarde complète restaurée !');
+        } catch (err) { alert('Fichier JSON invalide.'); }
+      };
+      r.readAsText(file);
     }
 
     const syncManager = {
-      peer: null, conn: null, status: 'offline', statusText: 'Hors ligne (local)',
-      init(raw) {
-        const clean = (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!clean) return;
-        state.syncCode = clean; saveState(false); this.disconnect(false); this.status = 'connecting'; this.statusText = `Connexion (${clean})...`; render();
-        const hostId = 'eps-suite-host-' + clean, guestId = 'eps-suite-guest-' + clean + '-' + uid();
-        const p = new Peer(hostId); this.peer = p;
-        p.on('open', () => { this.status = 'connected'; this.statusText = `Hôte prêt (${clean})`; render(); });
-        p.on('connection', c => this.bindConn(c));
-        p.on('error', err => { if (err.type === 'unavailable-id') { p.destroy(); const g = new Peer(guestId); this.peer = g; g.on('open', () => this.bindConn(g.connect(hostId, { reliable: true }))); } else { this.status = 'offline'; this.statusText = 'Erreur réseau'; render(); } });
+      peer: null, conn: null, status: 'offline', statusText: 'Hors ligne (données locales sauvegardées)',
+      init(rawCode) {
+        const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        if (!clean) return;
+        state.syncCode = clean; saveState(false);
+        if (typeof Peer === 'undefined') { this.statusText = 'Bibliothèque PeerJS en chargement...'; render(); return; }
+        this.cleanup(); this.status = 'connecting'; this.statusText = `Connexion au canal "${clean}"...`; render();
+        const hostId = 'eps-suite-host-' + clean, p = new Peer(hostId); this.peer = p;
+        p.on('open', () => { this.status = 'connected'; this.statusText = `Hôte actif (${clean})`; render(); });
+        p.on('connection', (c) => this.setupConn(c, true));
+        p.on('error', (err) => {
+          if (err.type === 'unavailable-id') {
+            p.destroy(); const gp = new Peer(); this.peer = gp;
+            gp.on('open', () => { const c = gp.connect(hostId, { reliable: true }); this.setupConn(c, false); });
+          } else { this.status = 'offline'; this.statusText = 'Erreur réseau : ' + err.type; render(); }
+        });
       },
-      bindConn(c) { this.conn = c; c.on('open', () => { this.status = 'connected'; this.statusText = `Synchronisé (${state.syncCode})`; this.sendState(); render(); }); c.on('data', d => { if (d?.type === 'SYNC_STATE' && d.payload?.updatedAt > state.updatedAt) { state = hydrateState(d.payload); saveState(false); render(); } }); c.on('close', () => { this.status = 'offline'; this.statusText = 'Déconnecté'; render(); }); },
+      setupConn(c, isHost) {
+        this.conn = c;
+        c.on('open', () => { this.status = 'connected'; this.statusText = `Appareil jumelé en direct (${state.syncCode}) !`; if (isHost) this.sendState(); render(); });
+        c.on('data', (msg) => { if (msg?.type === 'SYNC_STATE' && msg.payload) { state = hydrateState(msg.payload); saveState(false, true); render(); } });
+        c.on('close', () => { this.status = 'offline'; this.statusText = 'Appareil distant déconnecté.'; render(); });
+      },
       sendState() { if (this.conn?.open) this.conn.send({ type: 'SYNC_STATE', payload: state }); },
-      disconnect(clear = true) { if (this.conn) this.conn.close(); if (this.peer) this.peer.destroy(); this.conn = this.peer = null; this.status = 'offline'; this.statusText = 'Hors ligne'; if (clear) { state.syncCode = ''; saveState(false); render(); } }
+      cleanup() { if (this.conn) try { this.conn.close(); } catch (e) {} if (this.peer) try { this.peer.destroy(); } catch (e) {} this.conn = null; this.peer = null; },
+      disconnect() { this.cleanup(); state.syncCode = ''; this.status = 'offline'; this.statusText = 'Synchronisation désactivée.'; saveState(false); render(); }
     };
 
-    runScheduledAutoBackup();
+    window.addEventListener('beforeunload', () => saveState(false, true));
+    checkScheduledAutoBackup();
     render();
     if (state.syncCode) window.addEventListener('load', () => syncManager.init(state.syncCode));
   </script>
