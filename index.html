@@ -212,6 +212,7 @@
       validIds.forEach(id => { if (!s.appOrder.includes(id)) s.appOrder.push(id); });
 
       ['tournaments', 'classes', 'evalFolders', 'evaluations', 'atpTournaments', 'randomLists', 'agendaEvents'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
+      s.tournaments.forEach(t => { if (typeof t.doubleRoundRobin !== 'boolean') t.doubleRoundRobin = false; });
       if (!Array.isArray(s.timers) || !s.timers.length) s.timers = base.timers;
       if (!Array.isArray(s.agendaCategories) || !s.agendaCategories.length) s.agendaCategories = defaultAgendaCategories();
       s.agendaCategories.forEach(c => { if (!Array.isArray(c.presets)) c.presets = [c.name]; });
@@ -254,10 +255,12 @@
       view: 'home', homeReorderMode: false,
       trnTab: 'matches',
       clsTab: 'grades', clsSortBy: 'lastName', clsCompact: false, activeFolderId: null,
-      selectedStudentModal: null, evalGraderModal: null, importEvalModal: false, addDispModal: false,
+      selectedStudentModal: null, evalGraderModal: null, importEvalModal: false,
+      importEvalFolderNav: null, importEvalSearch: '', importEvalSort: 'custom', importEvalShowAll: false,
+      addDispModal: false,
       addCustomColModal: false, customIconPicker: null, excelImportPreview: null,
       copyColModal: null,
-      evalFolderNav: null, editingEvalId: null, previewEvalId: null, moveEvalTarget: null, evalReturnContext: null,
+      evalFolderNav: null, evalSearch: '', evalSort: 'custom', editingEvalId: null, previewEvalId: null, moveEvalTarget: null, evalReturnContext: null,
       atpTab: 'ranking', atpQuickClassId: '', atpRefModal: false, atpRefId: '', atpWinnerId: '', atpLoserId: '', atpTargetHints: null,
       atpSetupModal: null, atpEditScorePlayerId: null,
       chronoReportModal: false,
@@ -290,6 +293,36 @@
     const getStudentGroup = (cls, stId) => { const gc = getActiveGroupConfig(cls), gId = gc?.assignments?.[stId]; return gId ? gc.groups.find(g => g.id === gId) : null; };
     const isStudentGroupReferee = (cls, stId) => Boolean(getActiveGroupConfig(cls)?.referees?.[stId]);
     const getActiveAtp = () => state.atpTournaments.find(t => t.id === state.activeAtpId) || state.atpTournaments[0] || null;
+
+    function getEvalFolderPath(folderId) {
+      if (!folderId) return 'Racine';
+      const parts = [];
+      let cur = folderId;
+      while (cur) {
+        const f = state.evalFolders.find(x => x.id === cur);
+        if (!f) break;
+        parts.unshift(f.name);
+        cur = f.parentId || null;
+      }
+      return parts.length ? parts.join(' › ') : 'Racine';
+    }
+
+    function countEvalsInTree(folderId) {
+      let count = state.evaluations.filter(e => (e.folderId || null) === folderId).length;
+      state.evalFolders.filter(f => (f.parentId || null) === folderId).forEach(sub => {
+        count += countEvalsInTree(sub.id);
+      });
+      return count;
+    }
+
+    function sortEvaluationsList(list, sortMode) {
+      const arr = [...list];
+      if (sortMode === 'alpha_asc') return arr.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+      if (sortMode === 'alpha_desc') return arr.sort((a, b) => b.title.localeCompare(a.title, 'fr'));
+      if (sortMode === 'max_desc') return arr.sort((a, b) => (Number(b.maxScore) || 0) - (Number(a.maxScore) || 0) || a.title.localeCompare(b.title, 'fr'));
+      if (sortMode === 'crit_desc') return arr.sort((a, b) => (b.categories?.length || 0) - (a.categories?.length || 0) || a.title.localeCompare(b.title, 'fr'));
+      return arr;
+    }
 
     function computeStateRichness(st) {
       if (!st) return { classes: 0, students: 0, grades: 0, evals: 0, tournaments: 0, atp: 0, atpMatches: 0, agenda: 0, score: 0 };
@@ -387,11 +420,15 @@
 
     function generateTournamentRounds(trn) {
       const teams = trn.teams, n = teams.length, maxCourts = Math.min(trn.courts, Math.floor(n / 2)), unscheduled = [];
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) unscheduled.push({ id: uid(), t1: teams[i].id, t2: teams[j].id, s1: null, s2: null, refId: null });
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          unscheduled.push({ id: uid(), t1: teams[i].id, t2: teams[j].id, s1: null, s2: null, refId: null, leg: trn.doubleRoundRobin ? 'Aller' : null });
+        }
+      }
       const rounds = [], played = {}, lastRound = {}, refs = {};
       teams.forEach(t => { played[t.id] = 0; lastRound[t.id] = -2; refs[t.id] = 0; });
       let rIdx = 0;
-      while (unscheduled.length > 0 && rIdx < 50) {
+      while (unscheduled.length > 0 && rIdx < 60) {
         const roundMatches = [], busy = new Set();
         for (let c = 0; c < maxCourts; c++) {
           let bestIdx = -1, bestScore = -99999;
@@ -410,8 +447,42 @@
           const idle = teams.filter(t => !busy.has(t.id));
           roundMatches.forEach(m => { if (idle.length) { idle.sort((a, b) => refs[a.id] - refs[b.id]); const ref = idle.shift(); m.refId = ref.id; refs[ref.id]++; } });
         }
-        rounds.push({ number: ++rIdx, matches: roundMatches });
+        rounds.push({ number: ++rIdx, phase: trn.doubleRoundRobin ? 'Aller' : null, matches: roundMatches });
       }
+
+      if (trn.doubleRoundRobin) {
+        const firstLegRounds = rounds.map(r => ({
+          number: r.number,
+          phase: 'Aller',
+          matches: r.matches.map(m => ({ ...m }))
+        }));
+        firstLegRounds.forEach(r => {
+          const returnMatches = r.matches.map(m => {
+            const ret = {
+              id: uid(),
+              t1: m.t2,
+              t2: m.t1,
+              s1: null,
+              s2: null,
+              court: m.court,
+              refId: null,
+              leg: 'Retour'
+            };
+            if (trn.withReferees) {
+              const busy = new Set([ret.t1, ret.t2]);
+              r.matches.forEach(other => { busy.add(other.t1); busy.add(other.t2); });
+              const candidates = teams.filter(t => !busy.has(t.id)).sort((a, b) => refs[a.id] - refs[b.id]);
+              if (candidates.length) {
+                ret.refId = candidates[0].id;
+                refs[candidates[0].id]++;
+              }
+            }
+            return ret;
+          });
+          rounds.push({ number: ++rIdx, phase: 'Retour', matches: returnMatches });
+        });
+      }
+
       trn.rounds = rounds; saveState();
     }
 
@@ -610,8 +681,10 @@
 
     function renderTournois() {
       const trn = state.tournaments.find(t => t.id === state.activeTournamentId) || state.tournaments[0];
-      if (!trn) return renderEmptyState({ icon: '🏆', title: 'Aucun tournoi créé', desc: 'Crée un tournoi de 3 à 8 équipes avec rotations anti-attente et arbitrage intégré.', actionsHTML: `<button onclick="createTournament()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-black text-sm shadow">+ Créer mon premier tournoi</button>` });
+      if (!trn) return renderEmptyState({ icon: '🏆', title: 'Aucun tournoi créé', desc: 'Crée un tournoi de 3 à 8 équipes en match simple ou aller-retour avec rotations anti-attente et arbitrage intégré.', actionsHTML: `<button onclick="createTournament()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-black text-sm shadow">+ Créer mon premier tournoi</button>` });
       const standings = computeTournamentStandings(trn);
+      const baseMatches = (trn.teams.length * (trn.teams.length - 1)) / 2;
+      const totalMatchesCount = trn.doubleRoundRobin ? baseMatches * 2 : baseMatches;
       return `
         <main class="p-3 max-w-4xl mx-auto space-y-3">
           <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
@@ -631,18 +704,30 @@
                 <div><label class="text-xs font-bold text-slate-500 uppercase">Équipes (3-8)</label><div class="flex items-center gap-2 mt-1"><button onclick="changeTeamCount(-1)" class="w-10 h-10 rounded-xl bg-slate-100 font-black text-lg">-</button><span class="flex-1 text-center font-black text-lg">${trn.teams.length}</span><button onclick="changeTeamCount(1)" class="w-10 h-10 rounded-xl bg-slate-100 font-black text-lg">+</button></div></div>
                 <div><label class="text-xs font-bold text-slate-500 uppercase">Terrains (1-4)</label><div class="grid grid-cols-4 gap-1 mt-1">${[1, 2, 3, 4].map(c => `<button onclick="setCourts(${c})" class="h-10 rounded-xl font-black text-sm ${trn.courts === c ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}">${c}</button>`).join('')}</div></div>
               </div>
-              <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <div><div class="font-bold text-sm">Arbitrage par les équipes</div><div class="text-xs text-slate-500">Les équipes au repos arbitrent</div></div>
-                <button onclick="toggleTrnRef()" class="px-4 py-2 rounded-xl font-bold text-xs ${trn.withReferees ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'}">${trn.withReferees ? 'AVEC ARBITRES' : 'SANS ARBITRE'}</button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
+                  <div><div class="font-bold text-sm">🔄 Format de rencontre</div><div class="text-xs text-slate-500">${trn.doubleRoundRobin ? 'Phase Aller puis Retour' : '1 confrontation par paire'}</div></div>
+                  <div class="flex bg-slate-200 p-1 rounded-xl shrink-0">
+                    <button type="button" onclick="setTrnDoubleRoundRobin(false)" class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold ${!trn.doubleRoundRobin ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}">Simple</button>
+                    <button type="button" onclick="setTrnDoubleRoundRobin(true)" class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold ${trn.doubleRoundRobin ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600'}">Aller-Retour</button>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
+                  <div><div class="font-bold text-sm">📣 Arbitrage équipes</div><div class="text-xs text-slate-500">Les équipes au repos arbitrent</div></div>
+                  <button type="button" onclick="toggleTrnRef()" class="px-3.5 py-2 rounded-xl font-bold text-xs shrink-0 ${trn.withReferees ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'}">${trn.withReferees ? 'AVEC ARBITRES' : 'SANS ARBITRE'}</button>
+                </div>
               </div>
               <div class="space-y-2">${trn.teams.map((tm, idx) => `<div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200"><span class="w-7 h-7 rounded-lg shrink-0 border" style="background:${tm.color};border-color:${tm.border || tm.color}"></span><input type="text" value="${esc(tm.name)}" onchange="if(this.value.trim()){state.tournaments.find(x=>x.id==='${trn.id}').teams[${idx}].name=this.value.trim();saveState()}" class="flex-1 min-w-[120px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-bold" /><div class="flex flex-wrap items-center gap-1">${APP_CONFIG.jerseyColors.map(jc => `<button onclick="updateTeamColor(${idx},'${jc.hex}','${jc.text}','${jc.name}','${jc.border || jc.hex}')" title="${jc.name}" class="h-6 ${jc.name === 'Sans dossard' ? 'px-2 text-[10px] font-extrabold text-slate-800' : 'w-6'} rounded-full border border-slate-300" style="background:${jc.hex}">${jc.name === 'Sans dossard' ? 'Sans dossard' : ''}</button>`).join('')}</div></div>`).join('')}</div>
-              <button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));ui.trnTab='matches';render()" class="w-full py-3.5 rounded-2xl bg-blue-600 text-white font-black text-sm shadow">⚡ Générer les rotations (${(trn.teams.length * (trn.teams.length - 1)) / 2} matchs)</button>
+              <button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));ui.trnTab='matches';render()" class="w-full py-3.5 rounded-2xl bg-blue-600 text-white font-black text-sm shadow">⚡ Générer les rotations (${totalMatchesCount} matchs${trn.doubleRoundRobin ? ' · Aller-Retour' : ''})</button>
             </div>` : ''}
-          ${ui.trnTab === 'matches' ? (trn.rounds.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center space-y-3 border"><p class="text-sm text-slate-600">Aucune rotation générée.</p><button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));render()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm">Générer maintenant</button></div>` : `<div class="space-y-3">${trn.rounds.map((r, rIdx) => `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex items-center justify-between"><span class="text-xs font-black uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">Rotation ${r.number}</span><span class="text-[11px] text-slate-400">${r.matches.length} terrain(s)</span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${r.matches.map((m, mIdx) => {
-            const t1 = trn.teams.find(t => t.id === m.t1) || { name: '?', color: '#94a3b8', text: '#fff' }, t2 = trn.teams.find(t => t.id === m.t2) || { name: '?', color: '#94a3b8', text: '#fff' }, ref = m.refId ? trn.teams.find(t => t.id === m.refId) : null;
-            return `<div class="bg-slate-50 rounded-xl p-2.5 border space-y-2"><div class="flex items-center justify-between text-[11px] font-bold text-slate-500"><span>Terrain ${m.court}</span>${ref ? `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">📣 ${esc(ref.name)}</span>` : ''}</div><div class="grid grid-cols-11 items-center gap-1"><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t1.color};color:${t1.text};border-color:${t1.border || t1.color}">${esc(t1.name)}</div><div class="col-span-3 flex items-center justify-center gap-1"><input type="number" inputmode="numeric" placeholder="-" value="${m.s1 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},1,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /><span>:</span><input type="number" inputmode="numeric" placeholder="-" value="${m.s2 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},2,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /></div><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t2.color};color:${t2.text};border-color:${t2.border || t2.color}">${esc(t2.name)}</div></div></div>`;
-          }).join('')}</div></div>`).join('')}</div>`) : ''}
-          ${ui.trnTab === 'standings' ? `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden"><div class="p-3 bg-slate-50 border-b text-xs font-bold text-slate-600">V = 3 pts · N = 2 pts · D = 1 pt</div><table class="w-full text-xs"><thead class="bg-slate-100 text-slate-600 font-bold"><tr><th class="py-2.5 px-3 text-left">#</th><th class="py-2.5 px-2 text-left">Équipe</th><th class="py-2.5 px-2 text-center">Pts</th><th class="py-2.5 px-2 text-center">J</th><th class="py-2.5 px-2 text-center">V/N/D</th><th class="py-2.5 px-2 text-center">Diff</th><th class="py-2.5 px-2 text-center">Arb</th></tr></thead><tbody class="divide-y divide-slate-100">${standings.map((s, idx) => `<tr class="${idx === 0 ? 'bg-amber-50/50' : ''}"><td class="py-3 px-3 font-black">${idx + 1}</td><td class="py-3 px-2 font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full border" style="background:${s.team.color};border-color:${s.team.border || s.team.color}"></span>${esc(s.team.name)}</td><td class="py-3 px-2 text-center font-black text-sm text-blue-600">${s.pts}</td><td class="py-3 px-2 text-center">${s.j}</td><td class="py-3 px-2 text-center">${s.v}/${s.n}/${s.d}</td><td class="py-3 px-2 text-center font-semibold">${s.diff > 0 ? '+' + s.diff : s.diff}</td><td class="py-3 px-2 text-center text-slate-500">${s.refs}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          ${ui.trnTab === 'matches' ? (trn.rounds.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center space-y-3 border"><p class="text-sm text-slate-600">Aucune rotation générée.</p><button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));render()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm">Générer maintenant</button></div>` : `<div class="space-y-3">${trn.rounds.map((r, rIdx) => {
+            const phaseBadge = r.phase ? `<span class="text-[11px] font-black uppercase px-2.5 py-1 rounded-lg ${r.phase === 'Retour' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'}">${esc(r.phase)}</span>` : '';
+            return `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-1.5"><span class="text-xs font-black uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">Rotation ${r.number}</span>${phaseBadge}</div><span class="text-[11px] text-slate-400">${r.matches.length} terrain(s)</span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${r.matches.map((m, mIdx) => {
+              const t1 = trn.teams.find(t => t.id === m.t1) || { name: '?', color: '#94a3b8', text: '#fff' }, t2 = trn.teams.find(t => t.id === m.t2) || { name: '?', color: '#94a3b8', text: '#fff' }, ref = m.refId ? trn.teams.find(t => t.id === m.refId) : null;
+              return `<div class="bg-slate-50 rounded-xl p-2.5 border space-y-2"><div class="flex items-center justify-between text-[11px] font-bold text-slate-500"><span>Terrain ${m.court}</span>${ref ? `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">📣 ${esc(ref.name)}</span>` : ''}</div><div class="grid grid-cols-11 items-center gap-1"><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t1.color};color:${t1.text};border-color:${t1.border || t1.color}">${esc(t1.name)}</div><div class="col-span-3 flex items-center justify-center gap-1"><input type="number" inputmode="numeric" placeholder="-" value="${m.s1 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},1,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /><span>:</span><input type="number" inputmode="numeric" placeholder="-" value="${m.s2 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},2,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /></div><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t2.color};color:${t2.text};border-color:${t2.border || t2.color}">${esc(t2.name)}</div></div></div>`;
+            }).join('')}</div></div>`;
+          }).join('')}</div>`) : ''}
+          ${ui.trnTab === 'standings' ? `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden"><div class="p-3 bg-slate-50 border-b text-xs font-bold text-slate-600 flex items-center justify-between"><span>V = 3 pts · N = 2 pts · D = 1 pt</span><span class="text-blue-700 font-extrabold">${trn.doubleRoundRobin ? 'Aller-Retour' : 'Match simple'}</span></div><table class="w-full text-xs"><thead class="bg-slate-100 text-slate-600 font-bold"><tr><th class="py-2.5 px-3 text-left">#</th><th class="py-2.5 px-2 text-left">Équipe</th><th class="py-2.5 px-2 text-center">Pts</th><th class="py-2.5 px-2 text-center">J</th><th class="py-2.5 px-2 text-center">V/N/D</th><th class="py-2.5 px-2 text-center">Diff</th><th class="py-2.5 px-2 text-center">Arb</th></tr></thead><tbody class="divide-y divide-slate-100">${standings.map((s, idx) => `<tr class="${idx === 0 ? 'bg-amber-50/50' : ''}"><td class="py-3 px-3 font-black">${idx + 1}</td><td class="py-3 px-2 font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full border" style="background:${s.team.color};border-color:${s.team.border || s.team.color}"></span>${esc(s.team.name)}</td><td class="py-3 px-2 text-center font-black text-sm text-blue-600">${s.pts}</td><td class="py-3 px-2 text-center">${s.j}</td><td class="py-3 px-2 text-center">${s.v}/${s.n}/${s.d}</td><td class="py-3 px-2 text-center font-semibold">${s.diff > 0 ? '+' + s.diff : s.diff}</td><td class="py-3 px-2 text-center text-slate-500">${s.refs}</td></tr>`).join('')}</tbody></table></div>` : ''}
         </main>`;
     }
 
@@ -701,7 +786,7 @@
             <div class="flex flex-wrap gap-1.5">
               <button onclick="addGradeColumn()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Colonne Note</button>
               <button onclick="ui.addCustomColModal=true;render()" class="px-2.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold">+ Colonne libre</button>
-              <button onclick="ui.importEvalModal=true;render()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold">🎯 Grille critériée</button>
+              <button onclick="openImportEvalModal()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold">🎯 Grille critériée</button>
               ${evalCols.length ? `<button onclick="launchStudentTabletEvalFromClass()" class="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Mode Élève</button>` : ''}
               <button onclick="exportClassCSV()" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold">Export CSV</button>
             </div>
@@ -937,7 +1022,98 @@
       }
 
       if (ui.importEvalModal && folder) {
-        html += renderModalShell({ title: 'Importer grille critériée', onClose: 'ui.importEvalModal=false;render()', flexCol: true, bodyHTML: state.evaluations.length === 0 ? `<div class="text-xs text-slate-500 text-center py-6">Aucune grille d'évaluation créée. Crée-en une dans le module <strong>Evaluations</strong>.</div>` : `<div data-scroll-id="import-eval-list" class="flex-1 overflow-y-auto space-y-2">${state.evaluations.map(ev => `<div class="p-3 rounded-xl border bg-slate-50 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="font-extrabold text-sm break-words">${esc(ev.title)}</div><div class="text-xs text-slate-500">${ev.categories.length} critères · /${ev.maxScore}</div></div><div class="flex gap-1.5 shrink-0"><button onclick="importEvalIntoFolder('${cls.id}','${folder.id}','${ev.id}');ui.importEvalModal=false;render()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold">Importer</button><button onclick="ui.importEvalModal=false;launchStudentTabletEvalFromClass('${ev.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">📱 Élève</button></div></div>`).join('')}</div>` });
+        const curNav = ui.importEvalFolderNav;
+        const breadcrumb = [];
+        let w = curNav;
+        while (w) {
+          const f = state.evalFolders.find(x => x.id === w);
+          if (f) { breadcrumb.unshift(f); w = f.parentId || null; } else break;
+        }
+        const searchQ = (ui.importEvalSearch || '').trim().toLowerCase();
+        const isGlobalView = ui.importEvalShowAll || searchQ.length > 0;
+        const subFolders = isGlobalView ? [] : state.evalFolders.filter(f => (f.parentId || null) === (curNav || null)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+        let evalCandidates = isGlobalView
+          ? state.evaluations
+          : state.evaluations.filter(e => (e.folderId || null) === (curNav || null));
+        if (searchQ) {
+          evalCandidates = evalCandidates.filter(ev =>
+            ev.title.toLowerCase().includes(searchQ) ||
+            getEvalFolderPath(ev.folderId).toLowerCase().includes(searchQ) ||
+            (ev.categories || []).some(c => c.name.toLowerCase().includes(searchQ))
+          );
+        }
+        const sortedEvals = sortEvaluationsList(evalCandidates, ui.importEvalSort);
+
+        html += renderModalShell({
+          title: '🎯 Choisir une grille critériée',
+          subtitle: `Destination : ${esc(cls.name)} · ${esc(folder.name)}`,
+          onClose: 'ui.importEvalModal=false;render()',
+          maxWidth: 'max-w-2xl',
+          flexCol: true,
+          bodyHTML: state.evaluations.length === 0
+            ? `<div class="text-xs text-slate-500 text-center py-6 space-y-3"><p>Aucune grille d'évaluation créée.</p><button onclick="ui.importEvalModal=false;navTo('evaluations')" class="px-4 py-2.5 rounded-xl bg-amber-500 text-white font-black text-xs">Aller dans Évaluations →</button></div>`
+            : `
+              <div class="space-y-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <div class="relative flex-1 min-w-[170px]">
+                    <input type="text" value="${esc(ui.importEvalSearch)}" oninput="ui.importEvalSearch=this.value;render()" placeholder="🔍 Rechercher une grille, APSA, dossier..." class="w-full pl-3 pr-7 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:bg-white focus:border-amber-400 outline-none" />
+                    ${ui.importEvalSearch ? `<button type="button" onclick="ui.importEvalSearch='';render()" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 font-black text-xs">✕</button>` : ''}
+                  </div>
+                  <select onchange="ui.importEvalSort=this.value;render()" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-extrabold text-slate-700">
+                    <option value="custom" ${ui.importEvalSort === 'custom' ? 'selected' : ''}>Tri : Ordre dossier</option>
+                    <option value="alpha_asc" ${ui.importEvalSort === 'alpha_asc' ? 'selected' : ''}>Tri : Nom A → Z</option>
+                    <option value="alpha_desc" ${ui.importEvalSort === 'alpha_desc' ? 'selected' : ''}>Tri : Nom Z → A</option>
+                    <option value="max_desc" ${ui.importEvalSort === 'max_desc' ? 'selected' : ''}>Tri : Barème (/pts)</option>
+                    <option value="crit_desc" ${ui.importEvalSort === 'crit_desc' ? 'selected' : ''}>Tri : Nb critères</option>
+                  </select>
+                  <button type="button" onclick="ui.importEvalShowAll=!ui.importEvalShowAll;render()" class="px-2.5 py-2 rounded-xl border text-xs font-extrabold ${ui.importEvalShowAll ? 'bg-amber-500 text-white border-amber-500' : 'bg-slate-50 text-slate-700 border-slate-200'}">${ui.importEvalShowAll ? '📚 Toutes (' + state.evaluations.length + ')' : '📂 Par dossiers'}</button>
+                </div>
+
+                ${!isGlobalView ? `
+                  <div class="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 flex items-center gap-1 flex-wrap text-xs font-bold">
+                    <button type="button" onclick="ui.importEvalFolderNav=null;render()" class="px-2 py-1 rounded-lg ${!curNav ? 'bg-slate-900 text-white' : 'bg-white border text-slate-700'}">📁 Racine</button>
+                    ${breadcrumb.map(b => `<span class="text-slate-400">›</span><button type="button" onclick="ui.importEvalFolderNav='${b.id}';render()" class="px-2 py-1 rounded-lg ${curNav === b.id ? 'bg-slate-900 text-white' : 'bg-white border text-slate-700'}">${esc(b.name)}</button>`).join('')}
+                  </div>` : ''}
+              </div>
+
+              <div data-scroll-id="import-eval-list" class="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+                ${subFolders.length ? `
+                  <div class="space-y-1">
+                    <div class="text-[10px] font-black uppercase text-slate-400 px-1">Sous-dossiers (${subFolders.length})</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      ${subFolders.map(sf => {
+                        const cnt = countEvalsInTree(sf.id);
+                        return `<button type="button" onclick="ui.importEvalFolderNav='${sf.id}';render()" class="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-amber-50/60 hover:border-amber-300 flex items-center justify-between gap-2 text-left transition"><div class="flex items-center gap-2 min-w-0"><span class="text-lg shrink-0">📂</span><span class="font-extrabold text-xs text-slate-800 truncate">${esc(sf.name)}</span></div><span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-black text-[10px] shrink-0">${cnt} grille${cnt > 1 ? 's' : ''} ›</span></button>`;
+                      }).join('')}
+                    </div>
+                  </div>` : ''}
+
+                ${sortedEvals.length ? `
+                  <div class="space-y-1.5">
+                    <div class="text-[10px] font-black uppercase text-slate-400 px-1">Grilles disponibles (${sortedEvals.length})</div>
+                    ${sortedEvals.map(ev => {
+                      const alreadyLinked = folder.columns.some(c => c.type === 'eval' && c.evalId === ev.id);
+                      const pathLabel = getEvalFolderPath(ev.folderId);
+                      return `<div class="p-3 rounded-xl border ${alreadyLinked ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50'} flex flex-wrap items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="font-extrabold text-sm text-slate-900 break-words">${esc(ev.title)}</span>
+                            ${alreadyLinked ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">✓ Déjà dans le trimestre</span>` : ''}
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>${ev.categories.length} critère(s) · /${ev.maxScore}</span>
+                            ${isGlobalView ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-bold text-[10px]">📂 ${esc(pathLabel)}</span>` : ''}
+                          </div>
+                        </div>
+                        <div class="flex gap-1.5 shrink-0">
+                          <button type="button" onclick="importEvalIntoFolder('${cls.id}','${folder.id}','${ev.id}');ui.importEvalModal=false;render()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-sm">${alreadyLinked ? 'Ouvrir' : '+ Importer'}</button>
+                          <button type="button" onclick="ui.importEvalModal=false;launchStudentTabletEvalFromClass('${ev.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-extrabold">📱 Élève</button>
+                        </div>
+                      </div>`;
+                    }).join('')}
+                  </div>` : (!subFolders.length ? `<div class="text-xs text-slate-400 text-center py-8 border border-dashed rounded-xl">Aucune grille trouvée dans cet emplacement.</div>` : '')}
+              </div>`
+        });
       }
 
       if (ui.evalGraderModal && folder) {
@@ -1023,25 +1199,51 @@
 
       const curFld = ui.evalFolderNav, breadcrumb = [];
       let w = curFld; while (w) { const f = state.evalFolders.find(x => x.id === w); if (f) { breadcrumb.unshift(f); w = f.parentId; } else break; }
-      const subFolders = state.evalFolders.filter(f => (f.parentId || null) === (curFld || null));
-      const evalsHere = state.evaluations.filter(e => (e.folderId || null) === (curFld || null));
+      const searchQ = (ui.evalSearch || '').trim().toLowerCase();
+      let subFolders = searchQ ? [] : state.evalFolders.filter(f => (f.parentId || null) === (curFld || null));
+      if (ui.evalSort === 'alpha_asc') subFolders = [...subFolders].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      if (ui.evalSort === 'alpha_desc') subFolders = [...subFolders].sort((a, b) => b.name.localeCompare(a.name, 'fr'));
+
+      let rawEvals = searchQ
+        ? state.evaluations.filter(ev => ev.title.toLowerCase().includes(searchQ) || getEvalFolderPath(ev.folderId).toLowerCase().includes(searchQ))
+        : state.evaluations.filter(e => (e.folderId || null) === (curFld || null));
+      const evalsHere = sortEvaluationsList(rawEvals, ui.evalSort);
+      const canReorderManual = !searchQ && ui.evalSort === 'custom';
 
       return `
         <main class="p-3 w-full max-w-5xl mx-auto space-y-3">
-          <div class="bg-white rounded-2xl p-3 shadow-sm border flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 flex-wrap text-xs font-bold">
-              <button onclick="ui.evalFolderNav=null;render()" class="px-2.5 py-1 rounded-lg shrink-0 ${!curFld ? 'bg-slate-900 text-white' : 'bg-slate-100'}">📁 Racine</button>
-              ${breadcrumb.map(b => `<span>›</span><button onclick="ui.evalFolderNav='${b.id}';render()" class="px-2.5 py-1 rounded-lg text-left break-words ${curFld === b.id ? 'bg-slate-900 text-white' : 'bg-slate-100'}">${esc(b.name)}</button>`).join('')}
+          <div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap text-xs font-bold">
+                <button onclick="ui.evalFolderNav=null;render()" class="px-2.5 py-1 rounded-lg shrink-0 ${!curFld ? 'bg-slate-900 text-white' : 'bg-slate-100'}">📁 Racine</button>
+                ${breadcrumb.map(b => `<span>›</span><button onclick="ui.evalFolderNav='${b.id}';render()" class="px-2.5 py-1 rounded-lg text-left break-words ${curFld === b.id ? 'bg-slate-900 text-white' : 'bg-slate-100'}">${esc(b.name)}</button>`).join('')}
+              </div>
+              ${curFld ? `<div class="flex items-center gap-1 shrink-0"><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${curFld}'),'Nouveau nom :')" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="deleteEvalFolder('${curFld}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div>` : ''}
             </div>
-            ${curFld ? `<div class="flex items-center gap-1 shrink-0"><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${curFld}'),'Nouveau nom :')" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="deleteEvalFolder('${curFld}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div>` : ''}
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div class="relative flex-1 min-w-[170px]">
+                <input type="text" value="${esc(ui.evalSearch)}" oninput="ui.evalSearch=this.value;render()" placeholder="🔍 Rechercher une grille ou un dossier..." class="w-full pl-3 pr-7 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold focus:bg-white focus:border-amber-400 outline-none" />
+                ${ui.evalSearch ? `<button type="button" onclick="ui.evalSearch='';render()" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 font-black text-xs">✕</button>` : ''}
+              </div>
+              <select onchange="ui.evalSort=this.value;render()" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-extrabold text-slate-700">
+                <option value="custom" ${ui.evalSort === 'custom' ? 'selected' : ''}>Tri : Ordre manuel</option>
+                <option value="alpha_asc" ${ui.evalSort === 'alpha_asc' ? 'selected' : ''}>Tri : Nom A → Z</option>
+                <option value="alpha_desc" ${ui.evalSort === 'alpha_desc' ? 'selected' : ''}>Tri : Nom Z → A</option>
+                <option value="max_desc" ${ui.evalSort === 'max_desc' ? 'selected' : ''}>Tri : Barème (/pts)</option>
+                <option value="crit_desc" ${ui.evalSort === 'crit_desc' ? 'selected' : ''}>Tri : Nb critères</option>
+              </select>
+            </div>
           </div>
           <div class="grid grid-cols-2 gap-2"><button onclick="createEvalFolder()" class="py-2.5 px-3 rounded-xl bg-white border font-bold text-xs">+ Sous-dossier</button><button onclick="createEvaluation()" class="py-2.5 px-3 rounded-xl bg-amber-500 text-white font-bold text-xs">+ Nouvelle grille critériée</button></div>
-          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map((sf, idx) => `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><span class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</span></button><div class="flex items-center gap-1 shrink-0"><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${sf.id}'),'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`).join('')}</div></div>` : ''}
-          ${!subFolders.length && !evalsHere.length ? `<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-3"><div class="text-4xl">🎯</div><h3 class="font-black text-base">Aucune grille d'évaluation ici</h3><p class="text-xs text-slate-500">Crée des dossiers par activité ou niveau, puis construis tes grilles critériées N1–N4.</p></div>` : ''}
+          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map((sf, idx) => {
+            const cnt = countEvalsInTree(sf.id);
+            return `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><div class="min-w-0"><div class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</div><div class="text-[11px] text-slate-400 font-bold">${cnt} grille${cnt > 1 ? 's' : ''}</div></div></button><div class="flex items-center gap-1 shrink-0">${canReorderManual ? `<button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button>` : ''}<button onclick="renameItem(state.evalFolders.find(x=>x.id==='${sf.id}'),'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`;
+          }).join('')}</div></div>` : ''}
+          ${!subFolders.length && !evalsHere.length ? `<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-3"><div class="text-4xl">🎯</div><h3 class="font-black text-base">${searchQ ? 'Aucune grille correspondante' : "Aucune grille d'évaluation ici"}</h3><p class="text-xs text-slate-500">Crée des dossiers par activité ou niveau, puis construis tes grilles critériées N1–N4.</p></div>` : ''}
           <div class="space-y-1.5">
             ${evalsHere.length ? `<div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Grilles d'évaluation (${evalsHere.length})</div>` : ''}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              ${evalsHere.map((ev, idx) => `<div class="bg-white rounded-2xl p-3.5 shadow-sm border space-y-3"><div class="flex items-start justify-between gap-2"><div class="min-w-0 flex-1"><div class="font-black text-base break-words leading-snug">${esc(ev.title)}</div><div class="text-xs text-slate-500 mt-0.5">${ev.categories.length} critère(s) · /${ev.maxScore}</div></div><div class="flex items-center gap-1 shrink-0"><button onclick="moveScopedItem(state.evaluations,e=>(e.folderId||null)===(ui.evalFolderNav||null),'${ev.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evaluations,e=>(e.folderId||null)===(ui.evalFolderNav||null),'${ev.id}',1)" ${idx === evalsHere.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button><button onclick="renameEvaluation('${ev.id}')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'eval',id:'${ev.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvaluation('${ev.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div><div class="flex flex-wrap gap-1.5"><button onclick="ui.previewEvalId='${ev.id}';render()" class="px-2.5 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">👁️ Matrice</button><button onclick="ui.editingEvalId='${ev.id}';render()" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-bold">✏️ Éditer</button><button onclick="duplicateEvaluation('${ev.id}')" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-bold">📋 Dupliquer</button><button onclick="quickExportEvalToClass('${ev.id}',true)" class="px-2.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Élève</button></div></div>`).join('')}
+              ${evalsHere.map((ev, idx) => `<div class="bg-white rounded-2xl p-3.5 shadow-sm border space-y-3"><div class="flex items-start justify-between gap-2"><div class="min-w-0 flex-1"><div class="font-black text-base break-words leading-snug">${esc(ev.title)}</div><div class="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5"><span>${ev.categories.length} critère(s) · /${ev.maxScore}</span>${searchQ ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">📂 ${esc(getEvalFolderPath(ev.folderId))}</span>` : ''}</div></div><div class="flex items-center gap-1 shrink-0">${canReorderManual ? `<button onclick="moveScopedItem(state.evaluations,e=>(e.folderId||null)===(ui.evalFolderNav||null),'${ev.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evaluations,e=>(e.folderId||null)===(ui.evalFolderNav||null),'${ev.id}',1)" ${idx === evalsHere.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button>` : ''}<button onclick="renameEvaluation('${ev.id}')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'eval',id:'${ev.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvaluation('${ev.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div><div class="flex flex-wrap gap-1.5"><button onclick="ui.previewEvalId='${ev.id}';render()" class="px-2.5 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">👁️ Matrice</button><button onclick="ui.editingEvalId='${ev.id}';render()" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-bold">✏️ Éditer</button><button onclick="duplicateEvaluation('${ev.id}')" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-bold">📋 Dupliquer</button><button onclick="quickExportEvalToClass('${ev.id}',true)" class="px-2.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Élève</button></div></div>`).join('')}
             </div>
           </div>
           ${renderMoveEvalModal()}
@@ -1374,7 +1576,7 @@
     function createTournament() {
       const name = prompt('Nom du tournoi :', 'Tournoi EPS');
       if (!name?.trim()) return;
-      const t = { id: 'trn_' + uid(), name: name.trim(), courts: 2, withReferees: true, teams: [0, 1, 2, 3].map(i => ({ id: 'tm_' + uid(), name: APP_CONFIG.jerseyColors[i].name, color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text, border: APP_CONFIG.jerseyColors[i].border || APP_CONFIG.jerseyColors[i].hex })), rounds: [] };
+      const t = { id: 'trn_' + uid(), name: name.trim(), courts: 2, withReferees: true, doubleRoundRobin: false, teams: [0, 1, 2, 3].map(i => ({ id: 'tm_' + uid(), name: APP_CONFIG.jerseyColors[i].name, color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text, border: APP_CONFIG.jerseyColors[i].border || APP_CONFIG.jerseyColors[i].hex })), rounds: [] };
       generateTournamentRounds(t); state.tournaments.push(t); state.activeTournamentId = t.id; ui.trnTab = 'config'; saveState(); render();
     }
     function changeTeamCount(d) {
@@ -1386,6 +1588,14 @@
     }
     function setCourts(c) { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.courts = c; generateTournamentRounds(t); render(); } }
     function toggleTrnRef() { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.withReferees = !t.withReferees; generateTournamentRounds(t); render(); } }
+    function setTrnDoubleRoundRobin(isDouble) {
+      const t = state.tournaments.find(x => x.id === state.activeTournamentId);
+      if (t && Boolean(t.doubleRoundRobin) !== Boolean(isDouble)) {
+        t.doubleRoundRobin = Boolean(isDouble);
+        generateTournamentRounds(t);
+        render();
+      }
+    }
     function updateTeamColor(i, h, tx, nm, bd) {
       const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (!t) return;
       if (nm && APP_CONFIG.jerseyColors.some(j => j.name === t.teams[i].name)) t.teams[i].name = nm;
@@ -1491,140 +1701,181 @@
     }
     function setCustomColumnValue(colId, stId, val) {
       const col = getActiveFolder(getActiveClass())?.columns.find(c => c.id === colId); if (!col) return;
-      const cleaned = String(val ?? '').trim();
-      cleaned === '' ? delete col.values[stId] : (col.values[stId] = cleaned);
+      const clean = String(val ?? '').trim();
+      if (!clean) delete col.values[stId]; else col.values[stId] = clean;
       saveState();
     }
     function deleteFolderColumn(colId) {
       const f = getActiveFolder(getActiveClass()), col = f?.columns.find(c => c.id === colId);
-      if (!col || !confirm(`Supprimer la colonne "${col.title}" ?`)) return;
-      f.columns = f.columns.filter(c => c.id !== colId); delete f.colWidths?.[colId]; saveState(); render();
+      if (col && confirm(`Supprimer la colonne "${col.title}" ?`)) {
+        f.columns = f.columns.filter(c => c.id !== colId);
+        if (f.colWidths) delete f.colWidths[colId];
+        saveState(); render();
+      }
+    }
+    function setStudentGrade(colId, stId, val) {
+      const col = getActiveFolder(getActiveClass())?.columns.find(c => c.id === colId); if (!col) return;
+      if (val === '') delete col.values[stId]; else col.values[stId] = Number(val);
+      saveState();
+    }
+    function addAttendanceDate() {
+      const f = getActiveFolder(getActiveClass()), d = f ? prompt('Date (AAAA-MM-JJ) :', todayISO()) : null;
+      if (d && !f.attendanceDates.includes(d)) { f.attendanceDates.push(d); f.attendanceDates.sort(); saveState(); render(); }
     }
     function deleteAttendanceDate(dateStr) {
       const f = getActiveFolder(getActiveClass());
-      if (!f?.attendanceDates?.includes(dateStr) || !confirm(`Supprimer la séance du ${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)} ?`)) return;
-      f.attendanceDates = f.attendanceDates.filter(d => d !== dateStr); delete f.colWidths?.[dateStr];
-      if (f.attendance) Object.keys(f.attendance).forEach(k => { if (k.endsWith('_' + dateStr)) delete f.attendance[k]; });
+      if (!f || !confirm(`Supprimer la séance du ${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)} ?`)) return;
+      f.attendanceDates = f.attendanceDates.filter(d => d !== dateStr);
+      if (f.colWidths) delete f.colWidths[dateStr];
+      Object.keys(f.attendance || {}).forEach(k => { if (k.endsWith('_' + dateStr)) delete f.attendance[k]; });
       saveState(); render();
     }
-    function setStudentGrade(cId, sId, val) {
-      const c = getActiveFolder(getActiveClass())?.columns.find(x => x.id === cId);
-      if (c) { c.values[sId] = val === '' ? '' : Number(val); saveState(); }
-    }
-    function addAttendanceDate() { const f = getActiveFolder(getActiveClass()), d = prompt('Date (AAAA-MM-JJ) :', todayISO()); if (f && d && !f.attendanceDates.includes(d)) { f.attendanceDates.push(d); f.attendanceDates.sort(); saveState(); render(); } }
-    function cycleAttendance(sId, d) {
-      const c = getActiveClass(), f = getActiveFolder(c), order = ['P', 'R', 'A', 'D'], k = sId + '_' + d;
-      const cur = f.attendance?.[k] || (getActiveStudentDispensation(c, sId) ? 'D' : 'P');
-      f.attendance = f.attendance || {}; f.attendance[k] = order[(order.indexOf(cur) + 1) % 4]; saveState(); render();
-    }
-    function toggleStudentIcon(sId, icId) { const f = getActiveFolder(getActiveClass()); f.icons = f.icons || {}; const a = f.icons[sId] || []; f.icons[sId] = a.includes(icId) ? a.filter(x => x !== icId) : [...a, icId]; saveState(); render(); }
-
-    function propagateStudentUpdate(cls, studentId, oldFullName, newLast, newFirst) {
-      const st = cls.students.find(s => s.id === studentId); if (!st) return;
-      const oldFirstName = st.firstName;
-      st.lastName = newLast.trim().toUpperCase(); st.firstName = newFirst.trim();
-      const newFull = `${st.lastName} ${st.firstName}`.trim(), newFirstDisplay = st.firstName || st.lastName;
-      const matchName = (n) => n === oldFullName || n === oldFirstName;
-      state.atpTournaments.forEach(atp => {
-        atp.players.forEach(p => { if (p.studentId === studentId || matchName(p.name)) { p.studentId = studentId; p.firstName = p.name = newFirstDisplay; } });
-        atp.matches.forEach(m => { ['refName', 'winnerName', 'loserName'].forEach(k => { if (matchName(m[k])) m[k] = newFirstDisplay; }); });
-      });
-      state.randomLists.forEach(rl => { if (rl.classId === cls.id || rl.name === 'Élèves - ' + cls.name) rl.items = rl.items.map(it => it === oldFullName ? newFull : it); });
-    }
-    function editStudentIdentity(sId, newLast, newFirst) {
-      const c = getActiveClass(), st = c?.students.find(s => s.id === sId); if (!st) return;
-      propagateStudentUpdate(c, sId, `${st.lastName} ${st.firstName}`.trim(), newLast !== null ? (newLast || st.lastName) : st.lastName, newFirst !== null ? newFirst : st.firstName);
+    function cycleAttendance(stId, d) {
+      const f = getActiveFolder(getActiveClass()); if (!f) return;
+      const order = ['P', 'R', 'A', 'D'], cur = f.attendance[stId + '_' + d] || 'P';
+      f.attendance[stId + '_' + d] = order[(order.indexOf(cur) + 1) % order.length];
       saveState(); render();
     }
-    function saveStudentModalIdentity(sId) {
-      const c = getActiveClass(), st = c?.students.find(s => s.id === sId); if (!st) return;
-      propagateStudentUpdate(c, sId, `${st.lastName} ${st.firstName}`.trim(), $('modal-st-last')?.value || st.lastName, $('modal-st-first')?.value || st.firstName);
-      saveState(); render();
+    function parseStudentLine(raw) {
+      const clean = String(raw || '').trim(); if (!clean) return null;
+      const parts = clean.split(/[\s,;]+/).filter(Boolean);
+      if (parts.length === 1) return { id: 'st_' + uid(), lastName: parts[0].toUpperCase(), firstName: '' };
+      return { id: 'st_' + uid(), lastName: parts[0].toUpperCase(), firstName: parts.slice(1).map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ') };
     }
     function bulkAddStudents() {
-      const c = getActiveClass(), txt = $('bulk-students-input')?.value.trim(); if (!c || !txt) return;
-      txt.split('\n').forEach(line => { const p = line.trim().split(/\s+/); if (p[0]) c.students.push({ id: 'st_' + uid(), lastName: p[0].toUpperCase(), firstName: p.slice(1).join(' ') }); });
+      const c = getActiveClass(), txt = $('bulk-students-input')?.value || ''; if (!c || !txt.trim()) return;
+      txt.split('\n').forEach(l => { const st = parseStudentLine(l); if (st) c.students.push(st); });
       saveState(); render();
     }
-    function removeStudent(sId) {
-      const c = getActiveClass(), st = c?.students.find(s => s.id === sId);
-      if (!st || !confirm(`Supprimer définitivement ${st.lastName} ${st.firstName} ?`)) return;
-      const oldFull = `${st.lastName} ${st.firstName}`.trim();
-      c.students = c.students.filter(s => s.id !== sId);
-      c.folders.forEach(f => {
-        delete f.icons?.[sId];
-        if (f.attendance) Object.keys(f.attendance).forEach(k => { if (k.startsWith(sId + '_')) delete f.attendance[k]; });
-        f.columns.forEach(col => { delete col.values?.[sId]; delete col.evalLevels?.[sId]; });
-      });
-      c.groupConfigs.forEach(gc => { delete gc.assignments?.[sId]; delete gc.referees?.[sId]; });
-      c.dispensations = (c.dispensations || []).filter(d => d.studentId !== sId);
-      state.evaluations.forEach(ev => delete ev.studentLevels?.[sId]);
-      state.atpTournaments.forEach(atp => { atp.players = atp.players.filter(p => p.studentId !== sId && p.name !== oldFull); });
-      state.randomLists.forEach(rl => { if (rl.classId === c.id || rl.name === 'Élèves - ' + c.name) rl.items = rl.items.filter(it => it !== oldFull); });
-      if (ui.selectedStudentModal === sId) ui.selectedStudentModal = null;
-      saveState(); render();
+    function editStudentIdentity(id, ln, fn) {
+      const s = getActiveClass()?.students.find(x => x.id === id); if (!s) return;
+      if (ln !== null) s.lastName = ln.trim().toUpperCase();
+      if (fn !== null) s.firstName = fn.trim();
+      saveState();
     }
-    function exportClassCSV() {
-      const c = getActiveClass(), f = getActiveFolder(c); if (!c || !f) return;
-      const rows = [['Nom', 'Prénom', 'Groupe', 'Rôle', 'Moyenne', ...f.columns.map(col => col.title)].join(';')];
-      getSortedStudents(c).forEach(st => rows.push([st.lastName, st.firstName, getStudentGroup(c, st.id)?.name || '', isStudentGroupReferee(c, st.id) ? 'Arbitre' : '', computeStudentFolderAverage(f, st.id), ...f.columns.map(col => col.values[st.id] ?? '')].join(';')));
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = `${c.name}_${f.name}.csv`; a.click();
+    function saveStudentModalIdentity(id) { editStudentIdentity(id, $('modal-st-last').value, $('modal-st-first').value); render(); }
+    function removeStudent(id) {
+      const c = getActiveClass(), s = c?.students.find(x => x.id === id);
+      if (!s || !confirm(`Supprimer ${s.lastName} ${s.firstName} ?`)) return;
+      c.students = c.students.filter(x => x.id !== id);
+      c.groupConfigs.forEach(gc => { delete gc.assignments[id]; if (gc.referees) delete gc.referees[id]; });
+      ui.selectedStudentModal = null; saveState(); render();
+    }
+    function toggleStudentIcon(stId, ic) {
+      const f = getActiveFolder(getActiveClass()); if (!f) return;
+      const list = f.icons[stId] || [];
+      f.icons[stId] = list.includes(ic) ? list.filter(x => x !== ic) : [...list, ic];
+      saveState(); render();
     }
 
     // Groupes & Dispenses
     function createGroupConfig() {
-      const c = getActiveClass(), n = prompt('Nom de la configuration (ex: Trinômes, Terrains) :'); if (!c || !n?.trim()) return;
-      const cnt = Math.min(8, Math.max(2, Number(prompt('Nombre de groupes (2 à 8) ?', '4')) || 4));
-      const cfg = { id: 'gcfg_' + uid(), name: n.trim(), groups: Array.from({ length: cnt }, (_, i) => ({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text })), assignments: {}, referees: {} };
+      const c = getActiveClass(), n = prompt('Nom de la configuration :', 'Équipes ' + (c.groupConfigs.length + 1));
+      if (!c || !n?.trim()) return;
+      const cfg = { id: 'gcfg_' + uid(), name: n.trim(), groups: [0, 1].map(i => ({ id: 'grp_' + uid(), name: 'Équipe ' + (i + 1), color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text })), assignments: {}, referees: {} };
       c.groupConfigs.push(cfg); c.activeGroupConfigId = cfg.id; saveState(); render();
     }
-    function deleteGroupConfig(id) { const c = getActiveClass(); if (c && c.groupConfigs.length > 1 && confirm('Supprimer cette configuration ?')) { c.groupConfigs = c.groupConfigs.filter(x => x.id !== id); c.activeGroupConfigId = c.groupConfigs[0].id; saveState(); render(); } }
-    function addGroupToConfig() { const cfg = getActiveGroupConfig(getActiveClass()); if (cfg) { const i = cfg.groups.length; cfg.groups.push({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text }); saveState(); render(); } }
-    function deleteGroupItem(gId) {
-      const cfg = getActiveGroupConfig(getActiveClass());
-      if (cfg && cfg.groups.length > 1) {
-        cfg.groups = cfg.groups.filter(g => g.id !== gId);
-        Object.keys(cfg.assignments).forEach(s => { if (cfg.assignments[s] === gId) { delete cfg.assignments[s]; delete cfg.referees?.[s]; } });
-        saveState(); render();
-      }
-    }
-    function assignStudentToGroup(sId, gId) {
-      const cfg = getActiveGroupConfig(getActiveClass()); if (!cfg) return;
-      if (!gId) { delete cfg.assignments[sId]; delete cfg.referees?.[sId]; } else cfg.assignments[sId] = gId;
+    function deleteGroupConfig(id) { const c = getActiveClass(); if (c && c.groupConfigs.length > 1) { c.groupConfigs = c.groupConfigs.filter(x => x.id !== id); c.activeGroupConfigId = c.groupConfigs[0].id; saveState(); render(); } }
+    function addGroupToConfig() {
+      const gc = getActiveGroupConfig(getActiveClass()); if (!gc) return;
+      const col = APP_CONFIG.jerseyColors[gc.groups.length % APP_CONFIG.jerseyColors.length];
+      gc.groups.push({ id: 'grp_' + uid(), name: 'Équipe ' + (gc.groups.length + 1), color: col.hex, text: col.text });
       saveState(); render();
     }
-    function toggleGroupReferee(sId) {
-      const cfg = getActiveGroupConfig(getActiveClass()); if (!cfg?.assignments?.[sId]) return;
-      cfg.referees = cfg.referees || {}; cfg.referees[sId] ? delete cfg.referees[sId] : (cfg.referees[sId] = true); saveState(); render();
+    function deleteGroupItem(gId) {
+      const gc = getActiveGroupConfig(getActiveClass()); if (!gc || gc.groups.length <= 1) return;
+      gc.groups = gc.groups.filter(g => g.id !== gId);
+      Object.keys(gc.assignments).forEach(k => { if (gc.assignments[k] === gId) { delete gc.assignments[k]; if (gc.referees) delete gc.referees[k]; } });
+      saveState(); render();
+    }
+    function assignStudentToGroup(stId, gId) {
+      const gc = getActiveGroupConfig(getActiveClass()); if (!gc) return;
+      if (!gId) { delete gc.assignments[stId]; if (gc.referees) delete gc.referees[stId]; }
+      else gc.assignments[stId] = gId;
+      saveState(); render();
+    }
+    function toggleGroupReferee(stId) {
+      const gc = getActiveGroupConfig(getActiveClass()); if (!gc || !gc.assignments[stId]) return;
+      gc.referees = gc.referees || {};
+      if (gc.referees[stId]) delete gc.referees[stId]; else gc.referees[stId] = true;
+      saveState(); render();
     }
     function autoDistributeGroups(mode) {
-      const c = getActiveClass(), cfg = getActiveGroupConfig(c), f = getActiveFolder(c); if (!c || !cfg?.groups.length) return;
-      let list = [...c.students];
-      mode === 'random' ? list.sort(() => Math.random() - 0.5) : list.sort((a, b) => (parseFloat(computeStudentFolderAverage(f, b.id)) || 10) - (parseFloat(computeStudentFolderAverage(f, a.id)) || 10));
-      cfg.assignments = {}; cfg.referees = {};
-      list.forEach((st, idx) => { const cyc = Math.floor(idx / cfg.groups.length), pos = idx % cfg.groups.length; cfg.assignments[st.id] = cfg.groups[mode === 'balanced' && cyc % 2 ? cfg.groups.length - 1 - pos : pos].id; });
+      const c = getActiveClass(), gc = getActiveGroupConfig(c), f = getActiveFolder(c); if (!c || !gc || !c.students.length) return;
+      let pool = [...c.students];
+      if (mode === 'random') pool.sort(() => Math.random() - 0.5);
+      else pool.sort((a, b) => (parseFloat(computeStudentFolderAverage(f, b.id)) || 0) - (parseFloat(computeStudentFolderAverage(f, a.id)) || 0));
+      gc.assignments = {}; gc.referees = {};
+      pool.forEach((s, i) => { gc.assignments[s.id] = gc.groups[i % gc.groups.length].id; });
       saveState(); render();
     }
     function sendGroupsToTournament() {
-      const c = getActiveClass(), cfg = getActiveGroupConfig(c); if (!c || !cfg || cfg.groups.length < 3 || cfg.groups.length > 8) return;
-      const t = { id: 'trn_' + uid(), name: `Tournoi - ${c.name} (${cfg.name})`, courts: Math.min(4, Math.floor(cfg.groups.length / 2)), withReferees: true, teams: cfg.groups.map(g => ({ id: 'tm_' + uid(), name: g.name, color: g.color, text: g.text, border: g.color })), rounds: [] };
-      generateTournamentRounds(t); state.tournaments.push(t); state.activeTournamentId = t.id; ui.view = 'tournois'; ui.trnTab = 'matches'; saveState(); render(true);
+      const c = getActiveClass(), gc = getActiveGroupConfig(c); if (!gc) return;
+      const t = { id: 'trn_' + uid(), name: `${c.name} - ${gc.name}`, courts: Math.min(4, Math.floor(gc.groups.length / 2)), withReferees: true, doubleRoundRobin: false, teams: gc.groups.map(g => ({ id: 'tm_' + uid(), name: g.name, color: g.color, text: g.text })), rounds: [] };
+      generateTournamentRounds(t); state.tournaments.push(t); state.activeTournamentId = t.id; ui.trnTab = 'matches'; navTo('tournois');
     }
     function saveNewDispensation() {
-      const c = getActiveClass(), sId = $('disp-student')?.value, start = $('disp-start')?.value, days = Math.max(1, Number($('disp-days')?.value) || 1);
-      if (!c || !sId || !start) return;
-      c.dispensations.push({ id: 'disp_' + uid(), studentId: sId, type: $('disp-type')?.value || 'Totale', startDate: start, endDate: addDaysISO(start, days - 1), adaptation: $('disp-adapt')?.value.trim() || '' });
+      const c = getActiveClass(), stId = $('disp-student')?.value; if (!c || !stId) return;
+      const start = $('disp-start').value || todayISO(), days = Math.max(1, Number($('disp-days').value) || 1);
+      c.dispensations.push({ id: 'disp_' + uid(), studentId: stId, type: $('disp-type').value, startDate: start, endDate: addDaysISO(start, days - 1), adaptation: $('disp-adapt').value.trim() });
       ui.addDispModal = false; saveState(); render();
     }
-    function extendDispensation(id, d) { const x = getActiveClass()?.dispensations.find(y => y.id === id); if (x) { x.endDate = addDaysISO(x.endDate, d); saveState(); render(); } }
-    function closeDispensation(id) { const x = getActiveClass()?.dispensations.find(y => y.id === id); if (x) { x.endDate = addDaysISO(todayISO(), -1); saveState(); render(); } }
+    function extendDispensation(id, d) { const x = getActiveClass()?.dispensations.find(i => i.id === id); if (x) { x.endDate = addDaysISO(x.endDate, d); saveState(); render(); } }
+    function closeDispensation(id) { const x = getActiveClass()?.dispensations.find(i => i.id === id); if (x) { x.endDate = addDaysISO(todayISO(), -1); saveState(); render(); } }
 
-    // Évaluations critériées
+    // Évaluations & Grilles
+    function openImportEvalModal() {
+      ui.importEvalModal = true;
+      ui.importEvalSearch = '';
+      render();
+    }
+    function createEvalFolder() { const n = prompt('Nom du dossier :'); if (n?.trim()) { state.evalFolders.push({ id: 'ef_' + uid(), name: n.trim(), parentId: ui.evalFolderNav }); saveState(); render(); } }
+    function deleteEvalFolder(id) {
+      if (!confirm('Supprimer ce dossier et tout son contenu ?')) return;
+      const collect = (fid) => [fid, ...state.evalFolders.filter(f => f.parentId === fid).flatMap(c => collect(c.id))];
+      const ids = collect(id);
+      state.evalFolders = state.evalFolders.filter(f => !ids.includes(f.id));
+      state.evaluations = state.evaluations.filter(e => !ids.includes(e.folderId));
+      if (ids.includes(ui.evalFolderNav)) ui.evalFolderNav = null;
+      saveState(); render();
+    }
+    function createEvaluation() {
+      const t = prompt('Titre de la grille critériée (ex: Handball 3ème) :'); if (!t?.trim()) return;
+      const max = Number(prompt('Note maximale :', '20')) || 20;
+      const ev = { id: 'ev_' + uid(), folderId: ui.evalFolderNav, title: t.trim(), maxScore: max, levelHeaders: APP_CONFIG.rubricLevels.map(l => l.defaultTitle), levelPoints: getDefaultLevelPoints(max), categories: [{ id: 'cat_' + uid(), name: 'Critère 1', subtitle: '', weight: 1, titles: ['', '', '', ''], desc: ['Niveau 1...', 'Niveau 2...', 'Niveau 3...', 'Niveau 4...'] }] };
+      state.evaluations.push(ev); ui.evalReturnContext = null; ui.editingEvalId = ev.id; saveState(); render();
+    }
+    function renameEvaluation(id) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      const n = prompt('Nouveau nom de la grille :', ev.title);
+      if (n?.trim()) renameEvaluationDirect(id, n.trim());
+    }
+    function renameEvaluationDirect(id, newTitle) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      ev.title = newTitle;
+      state.classes.forEach(c => c.folders.forEach(f => f.columns.forEach(col => { if (col.type === 'eval' && col.evalId === id) col.title = newTitle; })));
+      saveState(); render();
+    }
+    function deleteEvaluation(id) {
+      const ev = state.evaluations.find(e => e.id === id);
+      if (ev && confirm(`Supprimer la grille "${ev.title}" ?`)) {
+        state.evaluations = state.evaluations.filter(e => e.id !== id);
+        if (ui.editingEvalId === id) ui.editingEvalId = null;
+        if (ui.previewEvalId === id) ui.previewEvalId = null;
+        saveState(); render();
+      }
+    }
+    function duplicateEvaluation(id) {
+      const src = state.evaluations.find(e => e.id === id); if (!src) return;
+      const copy = JSON.parse(JSON.stringify(src));
+      copy.id = 'ev_' + uid(); copy.title = src.title + ' (copie)'; copy.categories.forEach(c => c.id = 'cat_' + uid());
+      state.evaluations.push(copy); saveState(); render();
+    }
     function openEvaluationFromClassColumn(evalId) {
       const ev = state.evaluations.find(e => e.id === evalId);
-      if (!ev) return alert("Cette grille d'évaluation n'existe plus dans l'application Évaluations.");
+      if (!ev) return alert("Cette grille n'existe plus dans le module Évaluations.");
       const cls = getActiveClass(), folder = getActiveFolder(cls);
-      ui.evalReturnContext = cls ? { classId: cls.id, folderId: folder?.id || null, clsTab: ui.clsTab } : null;
+      ui.evalReturnContext = cls ? { classId: cls.id, folderId: folder?.id || null } : null;
       ui.evalFolderNav = ev.folderId || null;
       ui.previewEvalId = null;
       ui.editingEvalId = ev.id;
@@ -1632,229 +1883,186 @@
       render(true);
     }
     function closeEvalDetailView() {
+      const ret = ui.evalReturnContext;
       ui.editingEvalId = null;
       ui.previewEvalId = null;
-      if (ui.evalReturnContext) {
-        const ctx = ui.evalReturnContext;
-        ui.evalReturnContext = null;
-        state.activeClassId = ctx.classId;
-        ui.activeFolderId = ctx.folderId;
-        ui.clsTab = ctx.clsTab || 'grades';
+      ui.evalReturnContext = null;
+      if (ret && state.classes.some(c => c.id === ret.classId)) {
+        state.activeClassId = ret.classId;
+        if (ret.folderId) ui.activeFolderId = ret.folderId;
+        ui.clsTab = 'grades';
         ui.view = 'classe';
         render(true);
       } else {
         render();
       }
     }
-    function createEvalFolder() { const n = prompt('Nom du dossier :'); if (n?.trim()) { state.evalFolders.push({ id: 'ef_' + uid(), name: n.trim(), parentId: ui.evalFolderNav }); saveState(); render(); } }
-    function deleteEvalFolder(fId) {
-      const f = state.evalFolders.find(x => x.id === fId); if (!f) return;
-      const childFolders = state.evalFolders.filter(x => x.parentId === fId), childEvals = state.evaluations.filter(e => e.folderId === fId);
-      if ((childFolders.length || childEvals.length) && !confirm(`Tout déplacer vers la racine et supprimer "${f.name}" ?`)) return;
-      if (!childFolders.length && !childEvals.length && !confirm(`Supprimer le dossier "${f.name}" ?`)) return;
-      childFolders.forEach(cf => cf.parentId = f.parentId || null); childEvals.forEach(ce => ce.folderId = f.parentId || null);
-      state.evalFolders = state.evalFolders.filter(x => x.id !== fId);
-      if (ui.evalFolderNav === fId) ui.evalFolderNav = f.parentId || null;
+    function evMaxScoreChange(id, val) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      ev.maxScore = Math.max(1, Number(val) || 20);
+      ev.levelPoints = getDefaultLevelPoints(ev.maxScore);
+      recomputeAllLinkedEvalColumns(ev); saveState(); render();
+    }
+    function evLevelPointsChange(id, idx, val) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      if (!Array.isArray(ev.levelPoints) || ev.levelPoints.length !== 4) ev.levelPoints = getDefaultLevelPoints(ev.maxScore);
+      ev.levelPoints[idx] = Math.max(0, Math.round(Number(val) || 0));
+      recomputeAllLinkedEvalColumns(ev); saveState(); render();
+    }
+    function stepEvalLevelPoints(id, idx, delta) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      const pts = getEvalLevelPointsArray(ev);
+      evLevelPointsChange(id, idx, Math.max(0, pts[idx] + delta));
+    }
+    function evCatChange(id, idx, prop, val) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      ev.categories[idx][prop] = prop === 'weight' ? Math.max(1, Number(val) || 1) : val;
+      if (prop === 'weight') recomputeAllLinkedEvalColumns(ev);
       saveState(); render();
     }
-    function isEvalFolderDescendant(folderId, ancId) { let cur = folderId; while (cur) { if (cur === ancId) return true; cur = state.evalFolders.find(x => x.id === cur)?.parentId || null; } return false; }
-    function renderMoveEvalModal() {
-      if (!ui.moveEvalTarget) return '';
-      const { kind, id } = ui.moveEvalTarget, item = kind === 'eval' ? state.evaluations.find(e => e.id === id) : state.evalFolders.find(f => f.id === id);
-      if (!item) return '';
-      const curParent = kind === 'eval' ? (item.folderId || null) : (item.parentId || null);
-      const getPath = (f) => { const parts = [f.name]; let p = f.parentId; while (p) { const pf = state.evalFolders.find(x => x.id === p); if (!pf) break; parts.unshift(pf.name); p = pf.parentId; } return parts.join(' › '); };
-      const validFolders = state.evalFolders.filter(f => !(kind === 'folder' && (f.id === id || isEvalFolderDescendant(f.id, id))));
-      return renderModalShell({ title: '📁 Déplacer vers un dossier', subtitle: esc(kind === 'eval' ? item.title : item.name), onClose: 'ui.moveEvalTarget=null;render()', maxWidth: 'max-w-md', flexCol: true, bodyHTML: `<div class="flex-1 overflow-y-auto space-y-1.5 text-xs"><button onclick="confirmMoveEvalItem(null)" class="w-full p-3 rounded-xl border text-left font-extrabold flex items-center justify-between ${curParent === null ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-slate-50'}"><span>📁 Racine</span>${curParent === null ? '<span class="text-[10px]">Actuel</span>' : ''}</button>${validFolders.map(f => `<button onclick="confirmMoveEvalItem('${f.id}')" class="w-full p-3 rounded-xl border text-left font-bold flex items-center justify-between gap-2 ${curParent === f.id ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-white'}"><span class="break-words">📂 ${esc(getPath(f))}</span>${curParent === f.id ? '<span class="text-[10px] shrink-0">Actuel</span>' : ''}</button>`).join('')}</div>` });
-    }
-    function confirmMoveEvalItem(targetFolderId) {
-      if (!ui.moveEvalTarget) return;
-      const { kind, id } = ui.moveEvalTarget;
-      if (kind === 'eval') { const ev = state.evaluations.find(e => e.id === id); if (ev) ev.folderId = targetFolderId || null; }
-      else { const f = state.evalFolders.find(x => x.id === id); if (f && f.id !== targetFolderId && !isEvalFolderDescendant(targetFolderId, f.id)) f.parentId = targetFolderId || null; }
-      ui.moveEvalTarget = null; saveState(); render();
-    }
-    function createEvaluation() {
-      const t = prompt("Titre de l'évaluation :", 'Grille EPS'); if (!t?.trim()) return;
-      const max = Number(prompt('Barème total (sur combien) ?', '20')) || 20;
-      const ev = { id: 'ev_' + uid(), folderId: ui.evalFolderNav, title: t.trim(), maxScore: max, levelHeaders: APP_CONFIG.rubricLevels.map(l => l.defaultTitle), levelPoints: getDefaultLevelPoints(max), categories: [{ id: 'cat_' + uid(), name: 'Motricité & Efficacité', subtitle: '', weight: 2, titles: ['', '', '', ''], desc: ['Actions hésitantes', 'Actions irrégulières', 'Actions maîtrisées', 'Actions fluides'] }, { id: 'cat_' + uid(), name: 'Rôles sociaux & Arbitrage', subtitle: '', weight: 1, titles: ['', '', '', ''], desc: ['Rôle non assuré', 'Connaît les règles de base', 'Arbitre avec assurance', 'Autonome et exemplaire'] }], studentLevels: {} };
-      state.evaluations.push(ev); ui.editingEvalId = ev.id; saveState(); render();
-    }
-    function renameEvaluationDirect(evId, newTitle) {
-      const ev = state.evaluations.find(e => e.id === evId);
-      if (!ev || !newTitle) return;
-      ev.title = newTitle;
-      state.classes.forEach(c => c.folders.forEach(f => f.columns.forEach(col => { if (col.type === 'eval' && col.evalId === evId) col.title = ev.title; })));
-      saveState();
-    }
-    function renameEvaluation(evId) {
-      const ev = state.evaluations.find(e => e.id === evId);
-      if (!ev) return;
-      const n = prompt("Nouveau titre de la grille :", ev.title);
-      if (n?.trim()) {
-        renameEvaluationDirect(evId, n.trim());
-        render();
-      }
-    }
-    function deleteEvaluation(evId) { const ev = state.evaluations.find(e => e.id === evId); if (ev && confirm(`Supprimer "${ev.title}" ?`)) { state.evaluations = state.evaluations.filter(e => e.id !== evId); saveState(); render(); } }
-    function duplicateEvaluation(evId) {
-      const src = state.evaluations.find(e => e.id === evId); if (!src) return;
-      const copy = JSON.parse(JSON.stringify(src)); copy.id = 'ev_' + uid(); copy.title = src.title + ' (copie)'; copy.studentLevels = {}; copy.categories.forEach(c => c.id = 'cat_' + uid());
-      state.evaluations.push(copy); saveState(); render();
+    function evAddCat(id) {
+      const ev = state.evaluations.find(e => e.id === id); if (!ev) return;
+      ev.categories.push({ id: 'cat_' + uid(), name: 'Critère ' + (ev.categories.length + 1), subtitle: '', weight: 1, titles: ['', '', '', ''], desc: ['', '', '', ''] });
+      saveState(); render();
     }
     function recomputeAllLinkedEvalColumns(ev) {
       state.classes.forEach(c => c.folders.forEach(f => f.columns.forEach(col => {
         if (col.type === 'eval' && col.evalId === ev.id) {
-          col.max = ev.maxScore;
-          col.title = ev.title;
-          Object.keys(col.evalLevels || {}).forEach(sId => {
-            const sc = computeEvalScore(ev, col.evalLevels[sId]);
-            sc !== null ? (col.values[sId] = sc) : delete col.values[sId];
+          col.max = ev.maxScore; col.title = ev.title;
+          Object.keys(col.evalLevels || {}).forEach(stId => {
+            const sc = computeEvalScore(ev, col.evalLevels[stId]);
+            if (sc !== null) col.values[stId] = sc; else delete col.values[stId];
           });
         }
       })));
     }
-    function evMaxScoreChange(id, v) {
-      const ev = state.evaluations.find(e => e.id === id);
-      if (ev) { ev.maxScore = Number(v) || 20; recomputeAllLinkedEvalColumns(ev); saveState(); render(); }
+    function renderMoveEvalModal() {
+      if (!ui.moveEvalTarget) return '';
+      const t = ui.moveEvalTarget, item = t.kind === 'eval' ? state.evaluations.find(e => e.id === t.id) : state.evalFolders.find(f => f.id === t.id);
+      if (!item) return '';
+      return renderModalShell({ title: `📁 Déplacer "${esc(item.title || item.name)}"`, onClose: 'ui.moveEvalTarget=null;render()', maxWidth: 'max-w-sm', flexCol: true, bodyHTML: `<div data-scroll-id="move-eval-folders" class="flex-1 overflow-y-auto space-y-1.5"><button onclick="moveEvalItemTo(null)" class="w-full p-2.5 rounded-xl border text-left text-xs font-extrabold">📁 Racine</button>${state.evalFolders.map(f => `<button onclick="moveEvalItemTo('${f.id}')" class="w-full p-2.5 rounded-xl border text-left text-xs font-extrabold">📂 ${esc(getEvalFolderPath(f.id))}</button>`).join('')}</div>` });
     }
-    function evLevelPointsChange(id, i, v) {
-      const ev = state.evaluations.find(e => e.id === id);
-      if (ev) { if (!Array.isArray(ev.levelPoints) || ev.levelPoints.length !== 4) ev.levelPoints = getDefaultLevelPoints(ev.maxScore); ev.levelPoints[i] = Math.max(0, Number(v) || 0); recomputeAllLinkedEvalColumns(ev); saveState(); render(); }
+    function moveEvalItemTo(destId) {
+      const t = ui.moveEvalTarget; if (!t) return;
+      if (t.kind === 'eval') { const e = state.evaluations.find(x => x.id === t.id); if (e) e.folderId = destId; }
+      else { const f = state.evalFolders.find(x => x.id === t.id); if (f && f.id !== destId) f.parentId = destId; }
+      ui.moveEvalTarget = null; saveState(); render();
     }
-    function stepEvalLevelPoints(id, i, d) {
-      const ev = state.evaluations.find(e => e.id === id);
-      if (ev) { if (!Array.isArray(ev.levelPoints) || ev.levelPoints.length !== 4) ev.levelPoints = getDefaultLevelPoints(ev.maxScore); ev.levelPoints[i] = Math.max(0, (Number(ev.levelPoints[i]) || 0) + d); recomputeAllLinkedEvalColumns(ev); saveState(); render(); }
-    }
-    function evCatChange(id, idx, k, v) {
-      const ev = state.evaluations.find(e => e.id === id);
-      if (ev?.categories[idx]) {
-        ev.categories[idx][k] = k === 'weight' ? (Number(v) || 1) : v;
-        if (k === 'weight') recomputeAllLinkedEvalColumns(ev);
-        saveState();
-        render();
-      }
-    }
-    function evAddCat(id) {
-      const ev = state.evaluations.find(e => e.id === id);
-      if (ev) { ev.categories.push({ id: 'cat_' + uid(), name: 'Critère ' + (ev.categories.length + 1), subtitle: '', weight: 1, titles: ['', '', '', ''], desc: ['', '', '', ''] }); recomputeAllLinkedEvalColumns(ev); saveState(); render(); }
-    }
-
     function importEvalIntoFolder(cId, fId, evId) {
-      const cls = state.classes.find(c => c.id === cId), folder = cls?.folders.find(f => f.id === fId), ev = state.evaluations.find(e => e.id === evId);
-      if (!folder || !ev) return null;
-      let col = folder.columns.find(c => c.type === 'eval' && c.evalId === ev.id);
-      if (!col) { col = { id: 'col_' + uid(), title: ev.title, max: ev.maxScore, coef: 1, type: 'eval', evalId: ev.id, evalLevels: {}, values: {} }; folder.columns.push(col); }
-      saveState(); return col;
+      const f = state.classes.find(c => c.id === cId)?.folders.find(x => x.id === fId), ev = state.evaluations.find(e => e.id === evId);
+      if (!f || !ev) return null;
+      let col = f.columns.find(c => c.type === 'eval' && c.evalId === ev.id);
+      if (!col) { col = { id: 'col_' + uid(), title: ev.title, max: ev.maxScore, coef: 1, type: 'eval', evalId: ev.id, values: {}, evalLevels: {} }; f.columns.push(col); saveState(); }
+      return col;
     }
-    function quickExportEvalToClass(evId, openStudent = false) {
-      if (!state.classes.length) return alert('Crée d’abord une classe dans Suivi de classe.');
-      const cls = getActiveClass() || state.classes[0], folder = getActiveFolder(cls) || cls.folders[0];
-      const col = importEvalIntoFolder(cls.id, folder.id, evId); if (!col) return;
-      state.activeClassId = cls.id; ui.activeFolderId = folder.id; ui.editingEvalId = null; ui.previewEvalId = null; ui.view = 'classe'; ui.clsTab = 'grades';
-      if (openStudent) { const st = getSortedStudents(cls)[0]; if (st) ui.evalGraderModal = { colId: col.id, targetMode: 'student', studentId: st.id, groupId: getActiveGroupConfig(cls)?.groups[0]?.id || '' }; }
-      render(true);
+    function quickExportEvalToClass(evId, openGrader = true) {
+      const cls = getActiveClass(); if (!cls) return alert('Crée une classe dans Suivi de classe.');
+      const f = getActiveFolder(cls) || cls.folders[0], col = importEvalIntoFolder(cls.id, f.id, evId);
+      state.activeClassId = cls.id; ui.activeFolderId = f.id; ui.clsTab = 'grades'; ui.view = 'classe';
+      ui.editingEvalId = null; ui.previewEvalId = null; ui.evalReturnContext = null;
+      if (openGrader && col && cls.students.length) openRubricModalForStudent(col.id, getSortedStudents(cls)[0].id);
+      else render(true);
     }
-    function launchStudentTabletEvalFromClass(specificEvalId = null) {
-      const cls = getActiveClass(), folder = getActiveFolder(cls); if (!cls || !folder) return;
-      let col = specificEvalId ? importEvalIntoFolder(cls.id, folder.id, specificEvalId) : folder.columns.find(c => c.type === 'eval');
-      if (!col) return;
-      const st = getSortedStudents(cls)[0]; if (!st) return alert('Ajoute des élèves à la classe.');
-      ui.evalGraderModal = { colId: col.id, targetMode: 'student', studentId: st.id, groupId: getActiveGroupConfig(cls)?.groups[0]?.id || '' }; render();
+    function launchStudentTabletEvalFromClass(preEvId = null) {
+      const cls = getActiveClass(), f = getActiveFolder(cls); if (!cls || !f) return;
+      let col = preEvId ? importEvalIntoFolder(cls.id, f.id, preEvId) : f.columns.find(c => c.type === 'eval');
+      if (col && cls.students.length) openRubricModalForStudent(col.id, getSortedStudents(cls)[0].id);
     }
-    const openRubricModalForStudent = (colId, studentId) => { ui.evalGraderModal = { colId, targetMode: 'student', studentId, groupId: getActiveGroupConfig(getActiveClass())?.groups[0]?.id || '' }; render(); };
-    const openRubricModalForGroup = (colId, groupId) => { ui.evalGraderModal = { colId, targetMode: 'group', studentId: getSortedStudents(getActiveClass())[0]?.id || '', groupId }; render(); };
+    function openRubricModalForStudent(colId, stId) { ui.evalGraderModal = { colId, targetMode: 'student', studentId: stId, groupId: null }; render(); }
+    function openRubricModalForGroup(colId, grpId) { ui.evalGraderModal = { colId, targetMode: 'group', studentId: null, groupId: grpId }; render(); }
     function switchRubricTargetMode(mode) {
-      if (!ui.evalGraderModal) return;
+      const cls = getActiveClass(), gcfg = getActiveGroupConfig(cls); if (!ui.evalGraderModal) return;
       ui.evalGraderModal.targetMode = mode;
-      if (mode === 'group' && !ui.evalGraderModal.groupId) ui.evalGraderModal.groupId = getActiveGroupConfig(getActiveClass())?.groups[0]?.id || '';
-      if (mode === 'student' && !ui.evalGraderModal.studentId) ui.evalGraderModal.studentId = getSortedStudents(getActiveClass())[0]?.id || '';
+      if (mode === 'group' && !ui.evalGraderModal.groupId && gcfg?.groups?.length) ui.evalGraderModal.groupId = gcfg.groups[0].id;
+      if (mode === 'student' && !ui.evalGraderModal.studentId && cls?.students?.length) ui.evalGraderModal.studentId = getSortedStudents(cls)[0].id;
       render();
     }
     function onClickRubricCell(catId, lvl) {
-      const cls = getActiveClass(), folder = getActiveFolder(cls), col = folder?.columns.find(c => c.id === ui.evalGraderModal?.colId), ev = col ? state.evaluations.find(e => e.id === col.evalId) : null;
+      const cls = getActiveClass(), f = getActiveFolder(cls), gcfg = getActiveGroupConfig(cls);
+      const col = f?.columns.find(c => c.id === ui.evalGraderModal?.colId), ev = col ? state.evaluations.find(e => e.id === col.evalId) : null;
       if (!col || !ev) return;
       col.evalLevels = col.evalLevels || {};
-      const applyToStudent = (sId, forceLvl = null) => {
-        col.evalLevels[sId] = col.evalLevels[sId] || {};
-        const next = forceLvl !== null ? forceLvl : (col.evalLevels[sId][catId] === lvl ? 0 : lvl);
-        next ? (col.evalLevels[sId][catId] = next) : delete col.evalLevels[sId][catId];
-        const sc = computeEvalScore(ev, col.evalLevels[sId]);
-        sc !== null ? (col.values[sId] = sc) : delete col.values[sId];
+      const apply = (stId, clear) => {
+        col.evalLevels[stId] = col.evalLevels[stId] || {};
+        if (clear) delete col.evalLevels[stId][catId]; else col.evalLevels[stId][catId] = lvl;
+        const sc = computeEvalScore(ev, col.evalLevels[stId]);
+        if (sc !== null) col.values[stId] = sc; else delete col.values[stId];
       };
-      if (ui.evalGraderModal.targetMode === 'group') {
-        const gcfg = getActiveGroupConfig(cls), members = cls.students.filter(s => gcfg?.assignments?.[s.id] === ui.evalGraderModal.groupId);
-        const consensus = getGroupConsensusLevels(ev, col, members.map(m => m.id));
-        const targetLvl = consensus[catId] === lvl ? 0 : lvl;
-        members.forEach(m => applyToStudent(m.id, targetLvl));
-      } else if (ui.evalGraderModal.studentId) applyToStudent(ui.evalGraderModal.studentId);
+      if (ui.evalGraderModal.targetMode === 'group' && gcfg) {
+        const members = cls.students.filter(s => gcfg.assignments[s.id] === ui.evalGraderModal.groupId);
+        const allSame = members.length > 0 && members.every(m => (col.evalLevels[m.id]?.[catId] || 0) === lvl);
+        members.forEach(m => apply(m.id, allSame));
+      } else {
+        const stId = ui.evalGraderModal.studentId;
+        apply(stId, (col.evalLevels[stId]?.[catId] || 0) === lvl);
+      }
       saveState(); render();
     }
     function navEvalTarget(dir) {
-      const cls = getActiveClass(); if (!cls || !ui.evalGraderModal) return;
-      if (ui.evalGraderModal.targetMode === 'group') {
-        const groups = getActiveGroupConfig(cls)?.groups || [];
-        const i = groups.findIndex(g => g.id === ui.evalGraderModal.groupId);
-        if (i !== -1 && groups[i + dir]) ui.evalGraderModal.groupId = groups[i + dir].id;
+      const cls = getActiveClass(), gcfg = getActiveGroupConfig(cls); if (!cls || !ui.evalGraderModal) return;
+      if (ui.evalGraderModal.targetMode === 'group' && gcfg?.groups?.length) {
+        const idx = gcfg.groups.findIndex(g => g.id === ui.evalGraderModal.groupId);
+        ui.evalGraderModal.groupId = gcfg.groups[(idx + dir + gcfg.groups.length) % gcfg.groups.length].id;
       } else {
-        const list = getSortedStudents(cls), i = list.findIndex(s => s.id === ui.evalGraderModal.studentId);
-        if (i !== -1 && list[i + dir]) ui.evalGraderModal.studentId = list[i + dir].id;
+        const list = getSortedStudents(cls); if (!list.length) return;
+        const idx = list.findIndex(s => s.id === ui.evalGraderModal.studentId);
+        ui.evalGraderModal.studentId = list[(idx + dir + list.length) % list.length].id;
       }
       render();
     }
 
     // ATP
-    const defaultAtpConfig = () => ({ winDiff: { 1: 10, 2: 12, 3: 14, 4: 16, 5: 18, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 5 });
-    function buildAtpRosterFromClass(cls) {
-      return getSortedStudents(cls).map(s => ({ studentId: s.id, firstName: extractFirstNameOnly(s.firstName || s.lastName, s.id, cls.id) }));
+    const defaultAtpConfig = () => ({ winDiff: { 1: 10, 2: 12, 3: 15, 4: 18, 5: 22, lower: 6 }, lossChallenger: 2, lossChallenged: 1, refereePoints: 4 });
+    function createAtpTournament() {
+      const n = prompt('Nom du circuit ATP :'); if (!n?.trim()) return;
+      const t = { id: 'atp_' + uid(), name: n.trim(), classId: null, config: defaultAtpConfig(), players: [], matches: [] };
+      state.atpTournaments.push(t); state.activeAtpId = t.id; saveState(); render();
     }
     function launchAtpFromClass(cId) {
-      const cls = state.classes.find(c => c.id === cId);
-      if (!cls?.students.length) return alert('Cette classe est vide.');
-      const ex = state.atpTournaments.find(t => t.classId === cls.id);
-      const roster = buildAtpRosterFromClass(cls);
-      let items = roster;
-      if (ex?.players?.length) {
-        sortAtpPlayers(ex);
-        const ordered = [];
-        ex.players.forEach(p => {
-          const found = roster.find(r => r.studentId === p.studentId);
-          if (found) ordered.push(found);
-        });
-        roster.forEach(r => {
-          if (!ordered.some(o => o.studentId === r.studentId)) ordered.push(r);
-        });
-        items = ordered;
-      }
-      ui.atpSetupModal = { mode: 'launch', classId: cls.id, atpId: ex?.id || null, items };
+      const cls = state.classes.find(c => c.id === cId); if (!cls || !cls.students.length) return alert('Classe vide.');
+      let atp = state.atpTournaments.find(t => t.classId === cId);
+      const items = cls.students.map(s => {
+        const existing = atp?.players.find(p => p.studentId === s.id);
+        return {
+          studentId: s.id,
+          playerId: existing?.id || null,
+          firstName: extractFirstNameOnly(s.firstName || s.lastName, s.id, cls.id),
+          currentPoints: existing?.points ?? -1
+        };
+      });
+      if (atp && atp.matches.length > 0) items.sort((a, b) => b.currentPoints - a.currentPoints || a.firstName.localeCompare(b.firstName, 'fr'));
+      else items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
+      ui.atpSetupModal = { mode: 'launch', classId: cId, atpId: atp?.id || null, items };
       render();
     }
     function openAtpSetupForExisting(atpId) {
       const atp = state.atpTournaments.find(t => t.id === atpId);
-      if (!atp) return;
+      if (!atp || !atp.players.length) return;
       sortAtpPlayers(atp);
-      const items = atp.players.map(p => ({ playerId: p.id, studentId: p.studentId || null, firstName: getAtpPlayerDisplayName(atp, p) }));
-      if (!items.length) return alert('Ajoute des joueurs dans ce circuit avant de définir le classement initial.');
-      ui.atpSetupModal = { mode: 'reorderExisting', classId: atp.classId || null, atpId: atp.id, items };
+      const items = atp.players.map(p => ({
+        studentId: p.studentId || null,
+        playerId: p.id,
+        firstName: getAtpPlayerDisplayName(atp, p)
+      }));
+      ui.atpSetupModal = { mode: 'reorder', classId: atp.classId || null, atpId: atp.id, items };
       render();
     }
-    function sortAtpSetupItems(mode, param = '') {
-      if (!ui.atpSetupModal?.items?.length) return;
-      const items = ui.atpSetupModal.items;
-      if (mode === 'alpha') {
-        items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
-      } else if (mode === 'reverse') {
-        items.reverse();
-      } else if (mode === 'grade' && param) {
-        const [fId, cId] = param.split('::');
-        const cls = state.classes.find(c => c.id === ui.atpSetupModal.classId);
-        const col = cls?.folders.find(f => f.id === fId)?.columns.find(c => c.id === cId);
+    function sortAtpSetupItems(kind, param = '') {
+      const setup = ui.atpSetupModal;
+      if (!setup) return;
+      if (kind === 'alpha') {
+        setup.items.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr'));
+      } else if (kind === 'reverse') {
+        setup.items.reverse();
+      } else if (kind === 'grade' && param && setup.classId) {
+        const [fId, colId] = param.split('::');
+        const cls = state.classes.find(c => c.id === setup.classId);
+        const col = cls?.folders.find(f => f.id === fId)?.columns.find(c => c.id === colId);
         if (col) {
-          items.sort((a, b) => {
-            const vA = col.values[a.studentId], vB = col.values[b.studentId];
-            const nA = (vA !== undefined && vA !== null && vA !== '' && !isNaN(Number(vA))) ? Number(vA) : -1;
-            const nB = (vB !== undefined && vB !== null && vB !== '' && !isNaN(Number(vB))) ? Number(vB) : -1;
-            return nB - nA || a.firstName.localeCompare(b.firstName, 'fr');
+          setup.items.sort((a, b) => {
+            const va = a.studentId !== null && col.values[a.studentId] !== undefined && col.values[a.studentId] !== '' ? Number(col.values[a.studentId]) : -Infinity;
+            const vb = b.studentId !== null && col.values[b.studentId] !== undefined && col.values[b.studentId] !== '' ? Number(col.values[b.studentId]) : -Infinity;
+            return vb - va || a.firstName.localeCompare(b.firstName, 'fr');
           });
         }
       }
@@ -1869,513 +2077,664 @@
         const cls = state.classes.find(c => c.id === setup.classId);
         if (!cls) { ui.atpSetupModal = null; return render(); }
         let atp = setup.atpId ? state.atpTournaments.find(t => t.id === setup.atpId) : null;
-        const players = setup.items.map((it, idx) => {
-          const pts = computeAtpInitialPoints(idx, total);
-          const prev = atp?.players.find(p => p.studentId === it.studentId);
-          return { id: prev?.id || ('ap_' + uid()), studentId: it.studentId, firstName: it.firstName, name: it.firstName, points: pts, wins: 0, losses: 0, refs: 0, prevRank: idx + 1 };
-        });
         if (!atp) {
-          atp = { id: 'atp_' + uid(), name: 'Circuit ATP - ' + cls.name, classId: cls.id, config: defaultAtpConfig(), players, matches: [] };
+          atp = { id: 'atp_' + uid(), name: 'Circuit ATP - ' + cls.name, classId: cls.id, config: defaultAtpConfig(), players: [], matches: [] };
           state.atpTournaments.push(atp);
-        } else {
-          atp.name = 'Circuit ATP - ' + cls.name;
-          atp.players = players;
-          atp.matches = [];
         }
+        const prevMap = new Map(atp.players.map(p => [p.studentId || p.id, p]));
+        atp.players = setup.items.map((it, idx) => {
+          const old = prevMap.get(it.studentId || it.playerId);
+          const pts = computeAtpInitialPoints(idx, total);
+          return old
+            ? { ...old, firstName: it.firstName, name: it.firstName, points: pts, prevRank: idx + 1 }
+            : { id: 'pl_' + uid(), studentId: it.studentId, firstName: it.firstName, name: it.firstName, points: pts, wins: 0, losses: 0, refs: 0, prevRank: idx + 1 };
+        });
         state.activeAtpId = atp.id;
-      } else if (setup.mode === 'reorderExisting') {
+        ui.atpTab = 'ranking';
+      } else {
         const atp = state.atpTournaments.find(t => t.id === setup.atpId);
         if (atp) {
-          const reordered = [];
-          setup.items.forEach((it, idx) => {
-            const p = atp.players.find(x => x.id === it.playerId);
-            if (p) {
-              p.points = computeAtpInitialPoints(idx, total);
-              p.prevRank = idx + 1;
-              reordered.push(p);
-            }
-          });
-          atp.players = reordered;
+          const map = new Map(atp.players.map(p => [p.id, p]));
+          atp.players = setup.items.map((it, idx) => {
+            const p = map.get(it.playerId);
+            if (!p) return null;
+            p.firstName = it.firstName;
+            p.name = it.firstName;
+            p.points = computeAtpInitialPoints(idx, total);
+            p.prevRank = idx + 1;
+            return p;
+          }).filter(Boolean);
         }
       }
-
       ui.atpSetupModal = null;
-      ui.atpTab = 'ranking';
-      saveState(); render();
+      saveState();
+      render();
     }
     function saveAtpManualScore(playerId) {
       const atp = getActiveAtp();
       if (!atp) return;
       const p = atp.players.find(x => x.id === playerId);
-      if (!p) return;
       const raw = $('atp-manual-score-input')?.value;
-      const parsed = Number(raw);
-      if (raw === '' || isNaN(parsed)) return;
-      atp.players.forEach((pl, i) => pl.prevRank = i + 1);
-      p.points = Math.max(0, Math.round(parsed));
-      sortAtpPlayers(atp);
+      if (p && raw !== undefined && raw !== '') {
+        atp.players.forEach((pl, i) => pl.prevRank = i + 1);
+        p.points = Math.max(0, Math.round(Number(raw) || 0));
+        sortAtpPlayers(atp);
+        saveState();
+      }
       ui.atpEditScorePlayerId = null;
-      saveState(); render();
+      render();
     }
-    function createAtpTournament() {
-      const n = prompt('Nom du circuit ATP :', 'Circuit ATP EPS'); if (!n?.trim()) return;
-      const a = { id: 'atp_' + uid(), name: n.trim(), classId: null, config: defaultAtpConfig(), players: [], matches: [] };
-      state.atpTournaments.push(a); state.activeAtpId = a.id; ui.atpTab = 'config'; saveState(); render();
-    }
-    function importClassToAtp() {
-      if (!state.classes.length) return alert('Aucune classe créée.');
-      const c = state.classes.find(x => x.name.toLowerCase() === prompt(`Classe à importer (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name)?.toLowerCase()) || state.classes[0];
-      launchAtpFromClass(c.id);
-    }
+    function importClassToAtp() { const c = getActiveClass() || state.classes[0]; if (c) launchAtpFromClass(c.id); }
     function addAtpPlayerManual() {
-      const a = getActiveAtp(), n = a ? prompt('Prénom du joueur :') : null;
-      if (n?.trim()) {
-        const first = extractFirstNameOnly(n.trim());
-        a.players.push({ id: 'ap_' + uid(), firstName: first, name: first, points: 50, wins: 0, losses: 0, refs: 0, prevRank: a.players.length + 1 });
+      const atp = getActiveAtp(), raw = prompt('Prénom du joueur :');
+      if (atp && raw?.trim()) {
+        const fn = extractFirstNameOnly(raw.trim());
+        atp.players.push({ id: 'pl_' + uid(), firstName: fn, name: fn, points: 50, wins: 0, losses: 0, refs: 0, prevRank: atp.players.length + 1 });
         saveState(); render();
       }
     }
+    function resetAtpPoints() { const atp = getActiveAtp(); if (atp && confirm('Remettre tous les compteurs à 50 pts ?')) { atp.players.forEach(p => { p.points = 50; p.wins = p.losses = p.refs = 0; }); atp.matches = []; saveState(); render(); } }
     function submitAtpMatch() {
-      const a = getActiveAtp(); if (!a || !ui.atpRefId || !ui.atpWinnerId || !ui.atpLoserId) return;
-      a.players.forEach((p, i) => p.prevRank = i + 1);
-      const pv = previewAtpMatchPoints(a, ui.atpRefId, ui.atpWinnerId, ui.atpLoserId);
-      const w = a.players.find(p => p.id === ui.atpWinnerId), l = a.players.find(p => p.id === ui.atpLoserId), r = a.players.find(p => p.id === ui.atpRefId);
-      w.points += pv.winPts; w.wins++; l.points += pv.lossPts; l.losses++; r.points += pv.refPts; r.refs++;
-      a.matches.unshift({ id: uid(), refId: r.id, refName: getAtpPlayerDisplayName(a, r), winnerId: w.id, winnerName: getAtpPlayerDisplayName(a, w), loserId: l.id, loserName: getAtpPlayerDisplayName(a, l), winPts: pv.winPts, lossPts: pv.lossPts, refPts: pv.refPts, time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
-      sortAtpPlayers(a); ui.atpRefModal = false; saveState(); render();
+      const atp = getActiveAtp(), { atpRefId: rId, atpWinnerId: wId, atpLoserId: lId } = ui;
+      if (!atp || !rId || !wId || !lId) return;
+      atp.players.forEach((p, i) => p.prevRank = i + 1);
+      const calc = previewAtpMatchPoints(atp, rId, wId, lId);
+      const w = atp.players.find(p => p.id === wId), l = atp.players.find(p => p.id === lId), r = atp.players.find(p => p.id === rId);
+      w.points += calc.winPts; w.wins++; l.points += calc.lossPts; l.losses++; r.points += calc.refPts; r.refs++;
+      const wName = getAtpPlayerDisplayName(atp, w), lName = getAtpPlayerDisplayName(atp, l), rName = getAtpPlayerDisplayName(atp, r);
+      atp.matches.unshift({ id: 'm_' + uid(), winnerId: w.id, winnerName: wName, loserId: l.id, loserName: lName, refId: r.id, refName: rName, ...calc, time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
+      sortAtpPlayers(atp); ui.atpRefModal = false; saveState(); render();
     }
     function undoLastAtpMatch() {
-      const a = getActiveAtp(); if (!a?.matches.length) return;
-      const m = a.matches.shift(), w = a.players.find(p => p.id === m.winnerId), l = a.players.find(p => p.id === m.loserId), r = a.players.find(p => p.id === m.refId);
+      const atp = getActiveAtp(); if (!atp || !atp.matches.length || !confirm('Annuler le dernier match ?')) return;
+      const m = atp.matches.shift();
+      const w = atp.players.find(p => p.id === m.winnerId), l = atp.players.find(p => p.id === m.loserId), r = atp.players.find(p => p.id === m.refId);
       if (w) { w.points -= m.winPts; w.wins = Math.max(0, w.wins - 1); }
       if (l) { l.points -= m.lossPts; l.losses = Math.max(0, l.losses - 1); }
       if (r) { r.points -= m.refPts; r.refs = Math.max(0, r.refs - 1); }
-      sortAtpPlayers(a); saveState(); render();
+      sortAtpPlayers(atp); saveState(); render();
     }
-    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre tous les joueurs à 50 pts ?')) { a.players.forEach(p => { p.points = 50; p.wins = 0; p.losses = 0; p.refs = 0; }); a.matches = []; saveState(); render(); } }
 
     // Multi-Chrono
-    const formatMs = (ms) => { const t = Math.max(0, Math.floor(ms)), m = Math.floor(t / 60000), s = Math.floor((t % 60000) / 1000), c = Math.floor((t % 1000) / 10); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
-    function getTimerCurrentMs(t) { const el = t.elapsedMs + (t.running && t.startedAt ? (Date.now() - t.startedAt) : 0); return t.mode === 'chrono' ? el : Math.max(0, t.durationMs - el); }
-    function addChronoItem() { const c = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6']; state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (state.timers.length + 1), mode: 'chrono', color: c[state.timers.length % 5], durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false }); saveState(); render(); }
-    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.elapsedMs = 0; t.laps = []; t.alerted = false; t.mode = t.mode === 'chrono' ? 'timer' : 'chrono'; saveState(); render(); } }
-    function toggleSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (!t) return; t.running ? (t.elapsedMs += Date.now() - t.startedAt, t.running = false, t.startedAt = null) : (t.alerted = false, t.startedAt = Date.now(), t.running = true); saveState(); render(); }
+    function getTimerCurrentMs(t) {
+      const el = t.running && t.startedAt ? t.elapsedMs + (Date.now() - t.startedAt) : t.elapsedMs;
+      return t.mode === 'chrono' ? el : Math.max(0, t.durationMs - el);
+    }
+    function formatMs(ms) {
+      const s = Math.floor(ms / 1000), m = Math.floor(s / 60), h = Math.floor(m / 60), d = Math.floor((ms % 1000) / 100);
+      return h > 0 ? `${String(h).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.${d}`;
+    }
+    function addChronoItem() {
+      const cols = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+      state.timers.push({ id: 'tm_' + uid(), label: 'Chrono ' + (state.timers.length + 1), mode: 'chrono', color: cols[state.timers.length % cols.length], durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false });
+      saveState(); render();
+    }
+    function toggleChronoMode(id) { const t = state.timers.find(x => x.id === id); if (t) { t.mode = t.mode === 'chrono' ? 'timer' : 'chrono'; resetSingleChrono(id); } }
+    function toggleSingleChrono(id) {
+      const t = state.timers.find(x => x.id === id); if (!t) return;
+      if (t.running) { t.elapsedMs += Date.now() - t.startedAt; t.running = false; t.startedAt = null; }
+      else { t.startedAt = Date.now(); t.running = true; t.alerted = false; }
+      saveState(); render();
+    }
+    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
     function resetSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t) { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; saveState(); render(); } }
-    function lapSingleChrono(id) { const t = state.timers.find(x => x.id === id); if (t && t.mode === 'chrono') { t.laps.push(getTimerCurrentMs(t)); saveState(); render(); } }
-    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { t.durationMs = ms; t.elapsedMs = 0; t.alerted = false; saveState(); render(); } }
-    function customTimerInput(id) { const t = state.timers.find(x => x.id === id), m = Number(prompt('Minutes :', '1')) || 0, s = Number(prompt('Secondes :', '30')) || 0; if (t && (m + s > 0)) { t.durationMs = (m * 60 + s) * 1000; t.elapsedMs = 0; saveState(); render(); } }
-    function allChronosAction(act) { const now = Date.now(); state.timers.forEach(t => { if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; } if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; } if (act === 'reset') { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; } }); saveState(); render(); }
-    function playBeep(f = 880, d = 0.25) { try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.connect(g); g.connect(ctx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + d); o.stop(ctx.currentTime + d); } catch (e) {} }
-    setInterval(() => { if (ui.view !== 'chrono') return; let ch = false; state.timers.forEach(t => { const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id); if (el) el.textContent = formatMs(cur); if (t.mode === 'timer' && t.running && cur <= 0) { t.running = false; t.elapsedMs = t.durationMs; t.alerted = true; playBeep(980, 0.5); ch = true; } }); if (ch) { saveState(); render(); } }, 60);
+    function setTimerPreset(id, ms) { const t = state.timers.find(x => x.id === id); if (t) { t.durationMs = ms; resetSingleChrono(id); } }
+    function customTimerInput(id) {
+      const t = state.timers.find(x => x.id === id), m = prompt('Minutes :', String(Math.floor(t.durationMs / 60000)));
+      if (m !== null) { const s = prompt('Secondes :', String((t.durationMs % 60000) / 1000)); t.durationMs = Math.max(1000, ((Number(m) || 0) * 60 + (Number(s) || 0)) * 1000); resetSingleChrono(id); }
+    }
+    function allChronosAction(act) {
+      const now = Date.now();
+      state.timers.forEach(t => {
+        if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; t.alerted = false; }
+        else if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; }
+        else if (act === 'reset') { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; }
+      });
+      saveState(); render();
+    }
+    setInterval(() => {
+      let dirty = false;
+      state.timers.forEach(t => {
+        if (!t.running) return;
+        const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id);
+        if (el) el.textContent = formatMs(cur);
+        if (t.mode === 'timer' && cur <= 0) { t.running = false; t.startedAt = null; t.elapsedMs = t.durationMs; t.alerted = true; dirty = true; playBeep(880, 0.45); }
+      });
+      if (dirty) { saveState(); render(); }
+    }, 100);
 
     // Aléatoire
-    function createRandomList() { const n = prompt('Nom de la liste :', 'Liste EPS'); if (n?.trim()) { const l = { id: 'rl_' + uid(), name: n.trim(), items: ['Élève 1', 'Élève 2', 'Élève 3', 'Élève 4'] }; state.randomLists.push(l); state.activeRandomListId = l.id; saveState(); render(); } }
+    function createRandomList() { const n = prompt('Nom de la liste :', 'Tirage EPS'); if (n?.trim()) { const l = { id: 'rnd_' + uid(), name: n.trim(), items: ['Élève 1', 'Élève 2', 'Élève 3', 'Élève 4'] }; state.randomLists.push(l); state.activeRandomListId = l.id; saveState(); render(); } }
     function importClassToRandom() {
-      const c = state.classes.find(x => x.name.toLowerCase() === prompt(`Classe (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name)?.toLowerCase()) || state.classes[0];
-      if (!c.students.length) return alert('Classe vide.');
-      const l = { id: 'rl_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) };
+      const c = getActiveClass() || state.classes[0]; if (!c || !c.students.length) return;
+      const l = { id: 'rnd_' + uid(), name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.firstName} ${s.lastName}`.trim()) };
       state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render();
     }
-    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = prompt('Nouvel élément :'); if (l && v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
+    function addRandomItem() { const l = state.randomLists.find(x => x.id === state.activeRandomListId), v = l ? prompt('Nouvel élément :') : null; if (v?.trim()) { l.items.push(v.trim()); saveState(); render(); } }
     function drawWheelCanvas() {
-      const cv = $('wheel-canvas'), l = state.randomLists.find(x => x.id === state.activeRandomListId); if (!cv || !l) return;
-      const items = ui.rndNoRepeat ? l.items.filter((_, i) => !ui.rndExcluded.includes(i)) : l.items, ctx = cv.getContext('2d'), r = cv.width / 2;
-      ctx.clearRect(0, 0, cv.width, cv.height); if (!items.length) return;
-      const arc = (Math.PI * 2) / items.length, cols = ['#0284c7', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
-      items.forEach((it, i) => { const a = ui.rndWheelAngle + i * arc; ctx.beginPath(); ctx.moveTo(r, r); ctx.arc(r, r, r - 6, a, a + arc); ctx.fillStyle = cols[i % cols.length]; ctx.fill(); ctx.save(); ctx.translate(r, r); ctx.rotate(a + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(it.slice(0, 14), r - 18, 4); ctx.restore(); });
+      const canvas = $('wheel-canvas'), list = state.randomLists.find(l => l.id === state.activeRandomListId);
+      if (!canvas || !list) return;
+      const ctx = canvas.getContext('2d'), items = ui.rndNoRepeat ? list.items.filter((_, i) => !ui.rndExcluded.includes(i)) : list.items;
+      ctx.clearRect(0, 0, 320, 320); if (!items.length) return;
+      const arc = (2 * Math.PI) / items.length, colors = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
+      items.forEach((it, i) => {
+        const ang = ui.rndWheelAngle + i * arc;
+        ctx.beginPath(); ctx.moveTo(160, 160); ctx.arc(160, 160, 148, ang, ang + arc); ctx.fillStyle = colors[i % colors.length]; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.save(); ctx.translate(160, 160); ctx.rotate(ang + arc / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(it.slice(0, 16), 132, 4); ctx.restore();
+      });
     }
     function spinRandomizer() {
-      const l = state.randomLists.find(x => x.id === state.activeRandomListId); if (!l || ui.rndSpinning) return;
-      const avail = l.items.map((v, i) => ({ v, i })).filter(x => !ui.rndNoRepeat || !ui.rndExcluded.includes(x.i)); if (!avail.length) return;
+      const list = state.randomLists.find(l => l.id === state.activeRandomListId); if (!list || ui.rndSpinning) return;
+      const indices = list.items.map((_, i) => i).filter(i => !ui.rndNoRepeat || !ui.rndExcluded.includes(i));
+      if (!indices.length) return;
       ui.rndSpinning = true; ui.rndWinner = null; render();
-      const target = Math.floor(Math.random() * avail.length);
+      const chosenSubIdx = Math.floor(Math.random() * indices.length), realIdx = indices[chosenSubIdx];
       if (ui.rndMode === 'wheel') {
-        const sA = ui.rndWheelAngle, arc = (Math.PI * 2) / avail.length, eA = sA + 6 * Math.PI + ((-Math.PI / 2 - (target + 0.5) * arc - sA) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2), t0 = performance.now();
-        const step = (now) => { const p = Math.min(1, (now - t0) / 2400); ui.rndWheelAngle = sA + (eA - sA) * (1 - Math.pow(1 - p, 3)); drawWheelCanvas(); if (p < 1) requestAnimationFrame(step); else { ui.rndSpinning = false; ui.rndWinner = avail[target].v; if (ui.rndNoRepeat) ui.rndExcluded.push(avail[target].i); if (ui.rndSound) playBeep(740, 0.3); render(); } };
+        const arc = (2 * Math.PI) / indices.length, start = ui.rndWheelAngle, target = (-Math.PI / 2) - (chosenSubIdx + 0.5) * arc + Math.PI * 10, t0 = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / 2600);
+          ui.rndWheelAngle = start + (target - start) * (1 - Math.pow(1 - p, 4));
+          drawWheelCanvas();
+          if (p < 1) requestAnimationFrame(step);
+          else { ui.rndSpinning = false; ui.rndWinner = list.items[realIdx]; if (ui.rndNoRepeat) ui.rndExcluded.push(realIdx); if (ui.rndSound) playBeep(660, 0.25); render(); }
+        };
         requestAnimationFrame(step);
       } else {
-        let tk = 0; const iv = setInterval(() => { ui.rndHighlightIdx = tk % avail.length; if (ui.rndSound) playBeep(520, 0.04); render(); if (++tk > 18 + target) { clearInterval(iv); ui.rndHighlightIdx = target; ui.rndSpinning = false; ui.rndWinner = avail[target].v; if (ui.rndNoRepeat) ui.rndExcluded.push(avail[target].i); render(); } }, 85);
+        let ticks = 0;
+        const iv = setInterval(() => {
+          ui.rndHighlightIdx = ticks % indices.length; render();
+          if (++ticks > 20) { clearInterval(iv); ui.rndHighlightIdx = chosenSubIdx; ui.rndSpinning = false; ui.rndWinner = list.items[realIdx]; if (ui.rndNoRepeat) ui.rndExcluded.push(realIdx); if (ui.rndSound) playBeep(660, 0.25); render(); }
+        }, 85);
       }
     }
 
     // Plaquette Coach
-    let coachDrag = null;
-    function getCoachCoords(e) { const st = $('coach-board-stage'), r = st.getBoundingClientRect(), t = e.touches?.[0] || e; return { x: Math.max(2, Math.min(98, ((t.clientX - r.left) / r.width) * 100)), y: Math.max(3, Math.min(97, ((t.clientY - r.top) / r.height) * 100)) }; }
-    function onCoachTokenDown(e, id) { if (ui.coachTool !== 'move') return; e.stopPropagation(); coachDrag = { type: 'token', id }; }
-    function onCoachStageDown(e) {
-      const pt = getCoachCoords(e);
-      if (ui.coachTool === 'draw') { const st = { color: ui.coachPenColor, dashed: ui.coachDashed, points: [pt] }; state.coachBoard.strokes.push(st); coachDrag = { type: 'draw', stroke: st }; drawCoachCanvas(); }
-      else if (ui.coachTool === 'text') { const txt = prompt('Texte tactique :'); if (txt?.trim()) { state.coachBoard.texts.push({ x: pt.x, y: pt.y, color: ui.coachPenColor, text: txt.trim() }); saveState(); drawCoachCanvas(); } }
+    let coachDragTokenId = null, coachCurrentStroke = null;
+    function getStagePct(e) {
+      const stage = $('coach-board-stage'), rect = stage.getBoundingClientRect(), pt = e.touches ? e.touches[0] : e;
+      return { x: Math.max(2, Math.min(98, ((pt.clientX - rect.left) / rect.width) * 100)), y: Math.max(3, Math.min(97, ((pt.clientY - rect.top) / rect.height) * 100)) };
     }
-    function onCoachStageMove(e) {
-      if (!coachDrag) return; e.preventDefault(); const pt = getCoachCoords(e);
-      if (coachDrag.type === 'token') { const tk = state.coachBoard.tokens.find(t => t.id === coachDrag.id), el = $('coach-tk-' + coachDrag.id); if (tk) { tk.x = pt.x; tk.y = pt.y; } if (el) { el.style.left = pt.x + '%'; el.style.top = pt.y + '%'; } }
-      else if (coachDrag.type === 'draw') { coachDrag.stroke.points.push(pt); drawCoachCanvas(); }
-    }
-    function onCoachStageUp() { if (coachDrag) { coachDrag = null; saveState(); } }
-    function undoCoachDrawing() { state.coachBoard.texts.length ? state.coachBoard.texts.pop() : state.coachBoard.strokes.pop(); saveState(); drawCoachCanvas(); }
     function addCoachToken(team) {
-      const cb = state.coachBoard;
-      if (team === 'ball') { const idx = cb.tokens.findIndex(t => t.team === 'ball'); idx !== -1 ? cb.tokens.splice(idx, 1) : cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 }); }
-      else { const n = cb.tokens.filter(t => t.team === team).length + 1; cb.tokens.push({ id: 'tk_' + uid(), team, label: String(n), x: team === 'blue' ? 30 : 70, y: 20 + ((n * 11) % 65) }); }
+      const cb = state.coachBoard, same = cb.tokens.filter(t => t.team === team);
+      if (team === 'ball') cb.tokens.push({ id: 'tk_' + uid(), team: 'ball', label: '', x: 50, y: 50 });
+      else cb.tokens.push({ id: 'tk_' + uid(), team, label: String(same.length + 1), x: team === 'blue' ? 24 : 76, y: 18 + (same.length % 7) * 11 });
       saveState(); render();
     }
-    function removeCoachToken(team) { for (let i = state.coachBoard.tokens.length - 1; i >= 0; i--) if (state.coachBoard.tokens[i].team === team) { state.coachBoard.tokens.splice(i, 1); break; } saveState(); render(); }
+    function removeCoachToken(team) {
+      const cb = state.coachBoard;
+      for (let i = cb.tokens.length - 1; i >= 0; i--) { if (cb.tokens[i].team === team) { cb.tokens.splice(i, 1); saveState(); render(); break; } }
+    }
+    function onCoachTokenDown(e, id) { if (ui.coachTool === 'move') { e.stopPropagation(); coachDragTokenId = id; } }
+    function onCoachStageDown(e) {
+      const pt = getStagePct(e);
+      if (ui.coachTool === 'draw') { coachCurrentStroke = { color: ui.coachPenColor, dashed: ui.coachDashed, points: [pt] }; state.coachBoard.strokes.push(coachCurrentStroke); }
+      else if (ui.coachTool === 'text') { const txt = prompt('Texte tactique :'); if (txt?.trim()) { state.coachBoard.texts.push({ id: 'tx_' + uid(), text: txt.trim(), x: pt.x, y: pt.y, color: ui.coachPenColor }); saveState(); drawCoachCanvas(); } }
+    }
+    function onCoachStageMove(e) {
+      if (coachDragTokenId) {
+        const pt = getStagePct(e), tk = state.coachBoard.tokens.find(t => t.id === coachDragTokenId), el = $('coach-tk-' + coachDragTokenId);
+        if (tk && el) { tk.x = pt.x; tk.y = pt.y; el.style.left = pt.x + '%'; el.style.top = pt.y + '%'; }
+      } else if (coachCurrentStroke) { coachCurrentStroke.points.push(getStagePct(e)); drawCoachCanvas(); }
+    }
+    function onCoachStageUp() { if (coachDragTokenId || coachCurrentStroke) { coachDragTokenId = null; coachCurrentStroke = null; saveState(); } }
+    function undoCoachDrawing() { if (state.coachBoard.strokes.length) state.coachBoard.strokes.pop(); else state.coachBoard.texts.pop(); saveState(); drawCoachCanvas(); }
     function drawCoachCanvas() {
-      const cv = $('coach-canvas'); if (!cv) return;
-      const ctx = cv.getContext('2d'), W = cv.width, H = cv.height, cb = state.coachBoard, sp = cb.sport;
-      const spObj = APP_CONFIG.sports.find(s => s.id === sp) || APP_CONFIG.sports[0];
-      ctx.fillStyle = spObj.bg; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 4; ctx.setLineDash([]);
-      const pad = 34, cw = W - pad * 2, ch = H - pad * 2;
-      if (sp === 'demi') { ctx.strokeRect(pad, pad, cw, ch); ctx.beginPath(); ctx.arc(W / 2, pad, 75, 0, Math.PI); ctx.stroke(); ctx.strokeRect(W / 2 - 120, H - pad - 180, 240, 180); ctx.beginPath(); ctx.arc(W / 2, H - pad - 180, 75, Math.PI, 0); ctx.stroke(); ctx.beginPath(); ctx.arc(W / 2, H - pad - 60, 230, Math.PI, 0); ctx.stroke(); }
-      else {
-        ctx.strokeRect(pad, pad, cw, ch);
-        ctx.beginPath(); ctx.moveTo(W / 2, pad); ctx.lineTo(W / 2, H - pad); ctx.stroke();
-        if (sp === 'badminton') { [46, ch - 46].forEach(y => { ctx.beginPath(); ctx.moveTo(pad, pad + y); ctx.lineTo(W - pad, pad + y); ctx.stroke(); }); [pad + 60, W - pad - 60, W / 2 - 110, W / 2 + 110].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); }); ctx.beginPath(); ctx.moveTo(pad, H / 2); ctx.lineTo(W / 2 - 110, H / 2); ctx.moveTo(W / 2 + 110, H / 2); ctx.lineTo(W - pad, H / 2); ctx.stroke(); }
-        else if (sp === 'volley') { [W / 2 - 145, W / 2 + 145].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); }); }
-        else if (sp === 'rugby') { [pad + 75, W - pad - 75, pad + 210, W - pad - 210].forEach(x => { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); }); }
-        else if (sp === 'handball') { ctx.beginPath(); ctx.arc(pad, H / 2, 165, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(W - pad, H / 2, 165, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([10, 10]); ctx.beginPath(); ctx.arc(pad, H / 2, 235, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(W - pad, H / 2, 235, Math.PI / 2, -Math.PI / 2); ctx.stroke(); ctx.setLineDash([]); }
-        else if (sp === 'basket') { ctx.beginPath(); ctx.arc(W / 2, H / 2, 65, 0, Math.PI * 2); ctx.stroke(); ctx.strokeRect(pad, H / 2 - 75, 150, 150); ctx.strokeRect(W - pad - 150, H / 2 - 75, 150, 150); ctx.beginPath(); ctx.arc(pad + 45, H / 2, 195, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.beginPath(); ctx.arc(W - pad - 45, H / 2, 195, Math.PI / 2, -Math.PI / 2); ctx.stroke(); }
-        else { ctx.beginPath(); ctx.arc(W / 2, H / 2, 70, 0, Math.PI * 2); ctx.stroke(); ctx.strokeRect(pad, H / 2 - 115, 130, 230); ctx.strokeRect(W - pad - 130, H / 2 - 115, 130, 230); }
+      const canvas = $('coach-canvas'); if (!canvas) return;
+      const ctx = canvas.getContext('2d'), W = 1000, H = 625, cb = state.coachBoard, sp = APP_CONFIG.sports.find(s => s.id === cb.sport) || APP_CONFIG.sports[0];
+      ctx.fillStyle = sp.bg; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 4; ctx.setLineDash([]);
+      ctx.strokeRect(36, 36, W - 72, H - 72);
+      if (cb.sport !== 'demi') { ctx.beginPath(); ctx.moveTo(W / 2, 36); ctx.lineTo(W / 2, H - 36); ctx.stroke(); }
+      if (cb.sport === 'handball' || cb.sport === 'futsal') {
+        [36, W - 36].forEach((gx, i) => {
+          const dir = i === 0 ? 1 : -1;
+          ctx.beginPath(); ctx.arc(gx, H / 2, 135, -Math.PI / 2, Math.PI / 2, i === 1); ctx.stroke();
+          ctx.setLineDash([10, 10]); ctx.beginPath(); ctx.arc(gx, H / 2, 195, -Math.PI / 2, Math.PI / 2, i === 1); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = '#fff'; ctx.fillRect(gx - (i === 0 ? 8 : 0), H / 2 - 42, 8, 84);
+          ctx.beginPath(); ctx.arc(gx + dir * 155, H / 2, 4, 0, Math.PI * 2); ctx.fill();
+        });
+      } else if (cb.sport === 'basket') {
+        ctx.beginPath(); ctx.arc(W / 2, H / 2, 65, 0, Math.PI * 2); ctx.stroke();
+        [36, W - 36].forEach((gx, i) => {
+          const dir = i === 0 ? 1 : -1;
+          ctx.strokeRect(i === 0 ? 36 : W - 186, H / 2 - 70, 150, 140);
+          ctx.beginPath(); ctx.arc(gx + dir * 150, H / 2, 55, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(gx + dir * 35, H / 2, 175, -Math.PI / 2.2, Math.PI / 2.2, i === 1); ctx.stroke();
+        });
+      } else if (cb.sport === 'demi') {
+        ctx.strokeRect(W / 2 - 125, 36, 250, 210);
+        ctx.beginPath(); ctx.arc(W / 2, 246, 85, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(W / 2, 85, 290, 0.12 * Math.PI, 0.88 * Math.PI); ctx.stroke();
+      } else if (cb.sport === 'foot') {
+        ctx.beginPath(); ctx.arc(W / 2, H / 2, 75, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeRect(36, H / 2 - 145, 145, 290); ctx.strokeRect(W - 181, H / 2 - 145, 145, 290);
+        ctx.strokeRect(36, H / 2 - 68, 52, 136); ctx.strokeRect(W - 88, H / 2 - 68, 52, 136);
+      } else if (cb.sport === 'volley' || cb.sport === 'badminton') {
+        ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(W / 2, 28); ctx.lineTo(W / 2, H - 28); ctx.stroke(); ctx.lineWidth = 3;
+        const off = cb.sport === 'volley' ? 140 : 95;
+        [W / 2 - off, W / 2 + off].forEach(lx => { ctx.beginPath(); ctx.moveTo(lx, 36); ctx.lineTo(lx, H - 36); ctx.stroke(); });
+        if (cb.sport === 'badminton') { ctx.beginPath(); ctx.moveTo(36, H / 2); ctx.lineTo(W - 36, H / 2); ctx.stroke(); }
+      } else if (cb.sport === 'rugby') {
+        [150, 310, W - 310, W - 150].forEach(lx => { ctx.beginPath(); ctx.moveTo(lx, 36); ctx.lineTo(lx, H - 36); ctx.stroke(); });
       }
-      cb.strokes.forEach(s => { if (s.points.length < 2) return; ctx.strokeStyle = s.color; ctx.lineWidth = 5; ctx.setLineDash(s.dashed ? [14, 10] : []); ctx.beginPath(); s.points.forEach((p, i) => { const px = (p.x / 100) * W, py = (p.y / 100) * H; i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }); ctx.stroke(); });
-      ctx.setLineDash([]); cb.texts.forEach(t => { ctx.font = '900 22px sans-serif'; ctx.fillStyle = t.color; ctx.fillText(t.text, (t.x / 100) * W, (t.y / 100) * H); });
+      cb.strokes.forEach(st => {
+        if (st.points.length < 2) return;
+        ctx.strokeStyle = st.color; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.setLineDash(st.dashed ? [14, 12] : []);
+        ctx.beginPath(); st.points.forEach((p, i) => { const px = (p.x / 100) * W, py = (p.y / 100) * H; i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }); ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      cb.texts.forEach(tx => { ctx.font = '900 24px sans-serif'; ctx.fillStyle = tx.color; ctx.textAlign = 'center'; ctx.fillText(tx.text, (tx.x / 100) * W, (tx.y / 100) * H); });
     }
 
     // Agenda & PP
-    function getWeekDates(iso, days = 7) { const d = new Date(iso + 'T00:00:00'), diff = (d.getDay() === 0 ? -6 : 1) - d.getDay(); d.setDate(d.getDate() + diff); return Array.from({ length: days }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toISOString().slice(0, 10); }); }
-    const formatFrenchDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short' });
-    function handleAgendaPresetTrigger(catId, presetTitle, targetIso) {
+    function getWeekDates(iso, count = 7) {
+      const d = new Date(iso + 'T00:00:00'), day = d.getDay(), diff = day === 0 ? -6 : 1 - day;
+      d.setDate(d.getDate() + diff);
+      return Array.from({ length: count }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toISOString().slice(0, 10); });
+    }
+    function formatFrenchDate(iso) { return new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    function handleAgendaPresetTrigger(catId, title, dateIso) {
       const cat = state.agendaCategories.find(c => c.id === catId);
-      if (cat?.isHolidayCat || catId === 'acat_vacances') { const s = targetIso || ui.agSelectedDate || todayISO(); ui.agHolidayStartDate = s; ui.agHolidayEndDate = addDaysISO(s, 13); ui.agHolidayModalOpen = true; render(); return; }
-      openAgendaModal(null, targetIso || ui.agSelectedDate, catId, presetTitle);
+      const targetDate = dateIso || ui.agSelectedDate || todayISO();
+      if (cat?.isHolidayCat || catId === 'acat_vacances') {
+        ui.agHolidayStartDate = targetDate;
+        ui.agHolidayEndDate = addDaysISO(targetDate, 13);
+        ui.agHolidayModalOpen = true;
+        render();
+        return;
+      }
+      openAgendaModal(null, targetDate, catId, title);
     }
     function saveHolidaySpan() {
-      const start = ui.agHolidayStartDate, end = ui.agHolidayEndDate; if (!start || !end || end < start) return;
-      const holCat = state.agendaCategories.find(c => c.id === 'acat_vacances' || c.isHolidayCat);
-      let cur = start;
-      while (cur <= end) { state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: holCat?.id || 'acat_vacances', title: 'Vacances scolaires', classId: '', date: cur, startTime: '00:00', endTime: '23:59', location: '', color: holCat?.defaultColor || '#eab308' }); cur = addDaysISO(cur, 1); }
-      ui.agHolidayModalOpen = false; saveState(); render();
+      const start = ui.agHolidayStartDate, end = ui.agHolidayEndDate;
+      if (!start || !end || end < start) return alert('La date de fin doit être postérieure ou égale à la date de début.');
+      const holCat = state.agendaCategories.find(c => c.isHolidayCat || c.id === 'acat_vacances');
+      const catId = holCat?.id || 'acat_vacances', color = holCat?.defaultColor || '#eab308';
+      let cur = start, safety = 0;
+      while (cur <= end && safety < 180) {
+        state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: catId, title: 'Vacances scolaires', classId: '', date: cur, startTime: '00:00', endTime: '23:59', location: '', color });
+        cur = addDaysISO(cur, 1);
+        safety++;
+      }
+      ui.agHolidayModalOpen = false;
+      ui.agSelectedDate = start;
+      saveState(); render();
     }
-    function openAgendaModal(evId = null, preDate = null, preCatId = '', preTitle = '') {
-      ui.agEditingEventId = evId; if (preDate) ui.agSelectedDate = preDate; ui.agPrefillCatId = preCatId; ui.agPrefillTitle = preTitle;
-      const ev = evId ? state.agendaEvents.find(e => e.id === evId) : null;
-      ui.agFormColor = ev ? ev.color : ((preCatId ? state.agendaCategories.find(c => c.id === preCatId)?.defaultColor : null) || state.agendaCategories[0]?.defaultColor || '#059669');
+    function openAgendaModal(evId = null, d = null, catId = '', title = '') {
+      ui.agEditingEventId = evId;
+      if (d) ui.agSelectedDate = d;
+      if (evId) { const ev = state.agendaEvents.find(e => e.id === evId); ui.agFormColor = ev?.color || '#059669'; }
+      else { ui.agPrefillCatId = catId; ui.agPrefillTitle = title; ui.agFormColor = state.agendaCategories.find(c => c.id === catId)?.defaultColor || '#059669'; }
       ui.agModalOpen = true; render();
     }
     function saveAgendaEvent() {
-      const title = $('ag-form-title')?.value.trim(); if (!title) return;
-      const payload = { categoryId: $('ag-form-cat')?.value, title, classId: $('ag-form-class')?.value || '', date: $('ag-form-date')?.value || ui.agSelectedDate, startTime: $('ag-form-start')?.value || '08:00', endTime: $('ag-form-end')?.value || '09:00', location: $('ag-form-loc')?.value.trim() || '', color: ui.agFormColor };
-      if (ui.agEditingEventId) Object.assign(state.agendaEvents.find(e => e.id === ui.agEditingEventId), payload); else state.agendaEvents.push({ id: 'agev_' + uid(), ...payload });
+      const title = $('ag-form-title').value.trim(); if (!title) return;
+      const data = { categoryId: $('ag-form-cat').value, title, classId: $('ag-form-class').value, date: $('ag-form-date').value, startTime: $('ag-form-start').value, endTime: $('ag-form-end').value, location: $('ag-form-loc').value.trim(), color: ui.agFormColor };
+      if (ui.agEditingEventId) Object.assign(state.agendaEvents.find(e => e.id === ui.agEditingEventId), data);
+      else state.agendaEvents.push({ id: 'agev_' + uid(), ...data });
       ui.agModalOpen = false; saveState(); render();
     }
     function generateCourseSeries() {
-      const cls = state.classes.find(c => c.id === $('cb-class')?.value), act = $('cb-activity')?.value.trim() || 'Cours EPS', loc = $('cb-location')?.value.trim() || '', st = $('cb-start')?.value || '08:00', en = $('cb-end')?.value || '10:00', wks = Math.max(1, Number($('cb-weeks')?.value) || 6), base = new Date(($('cb-startdate')?.value || ui.agSelectedDate) + 'T00:00:00');
-      const courseCat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0];
-      for (let w = 0; w < wks; w++) ui.agCourseDays.forEach(dow => { const d = new Date(base); d.setDate(base.getDate() + w * 7 + (dow - (base.getDay() === 0 ? 7 : base.getDay()))); state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: courseCat.id, title: act, classId: cls?.id || '', date: d.toISOString().slice(0, 10), startTime: st, endTime: en, location: loc, color: courseCat.defaultColor }); });
+      const act = $('cb-activity').value.trim() || 'Cours EPS', cId = $('cb-class').value, loc = $('cb-location').value.trim(), st = $('cb-start').value, en = $('cb-end').value, wks = Number($('cb-weeks').value) || 6, start = $('cb-startdate').value;
+      const cat = state.agendaCategories.find(c => c.isCourseCat) || state.agendaCategories[0];
+      for (let w = 0; w < wks; w++) {
+        getWeekDates(addDaysISO(start, w * 7), 7).forEach((iso, i) => {
+          if (ui.agCourseDays.includes(i + 1) && iso >= start) state.agendaEvents.push({ id: 'agev_' + uid(), categoryId: cat.id, title: act, classId: cId, date: iso, startTime: st, endTime: en, location: loc, color: cat.defaultColor });
+        });
+      }
       ui.agCourseBuilderModal = false; saveState(); render();
     }
-    function createAgendaCategory() { const n = prompt('Nom de la catégorie :'); if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % 8], presets: [n.trim()] }); saveState(); render(); } }
-    function addAgendaPreset(cId) { const c = state.agendaCategories.find(x => x.id === cId), t = prompt('Intitulé du jalon rapide :'); if (c && t?.trim()) { c.presets.push(t.trim()); saveState(); render(); } }
+    function createAgendaCategory() { const n = prompt('Nom de la catégorie :'); if (n?.trim()) { state.agendaCategories.push({ id: 'acat_' + uid(), name: n.trim(), defaultColor: APP_CONFIG.eventColors[state.agendaCategories.length % APP_CONFIG.eventColors.length], presets: [n.trim()] }); saveState(); render(); } }
+    function addAgendaPreset(id) { const c = state.agendaCategories.find(x => x.id === id), n = c ? prompt('Nom du jalon :') : null; if (n?.trim()) { c.presets.push(n.trim()); saveState(); render(); } }
 
     // =========================================================================
-    // 8. GLISSER-DÉPOSER, REDIMENSIONNEMENT, EXCEL, BACKUPS & SYNC P2P
+    // 8. GLISSER-DÉPOSER & REDIMENSIONNEMENT DE COLONNES
     // =========================================================================
     const dnd = {
       payload: null, ghost: null,
-      dragStart(e, p) { this.payload = p; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '1'); } },
+      dragStart(e, p) { this.payload = p; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', JSON.stringify(p)); } },
       over(e) { e.preventDefault(); e.currentTarget.classList.add('drop-target-active'); },
       leave(e) { e.currentTarget.classList.remove('drop-target-active'); },
-      drop(e, z, v) { e.preventDefault(); e.currentTarget.classList.remove('drop-target-active'); if (this.payload) this.execute(this.payload, z, v); this.clear(); },
-      clear() { this.payload = null; document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); if (this.ghost) { this.ghost.remove(); this.ghost = null; } },
+      drop(e, z, v) { e.preventDefault(); e.currentTarget.classList.remove('drop-target-active'); let p = this.payload; if (!p && e.dataTransfer) { try { p = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (err) {} } if (p) this.execute(p, z, v); this.clear(); },
+      touchStart(e, p) {
+        if (e.target.closest('button,select,input')) return;
+        this.payload = p; const t = e.touches[0], g = document.createElement('div');
+        g.textContent = p.label; g.style.cssText = `position:fixed;left:${t.clientX}px;top:${t.clientY}px;transform:translate(-50%,-130%);background:${p.color};color:#fff;padding:6px 12px;border-radius:12px;font-weight:900;font-size:12px;z-index:9999;pointer-events:none;box-shadow:0 10px 25px rgba(0,0,0,.3);`;
+        document.body.appendChild(g); this.ghost = g;
+        const onMove = (ev) => { const pt = ev.touches[0]; g.style.left = pt.clientX + 'px'; g.style.top = pt.clientY + 'px'; document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); const zEl = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-drop-zone]'); if (zEl) zEl.classList.add('drop-target-active'); };
+        const onEnd = (ev) => { document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd); const pt = ev.changedTouches[0], zEl = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-drop-zone]'); if (zEl && this.payload) this.execute(this.payload, zEl.dataset.dropZone, zEl.dataset.dropVal); this.clear(); };
+        document.addEventListener('touchmove', onMove, { passive: true }); document.addEventListener('touchend', onEnd);
+      },
       execute(p, z, v) {
         if (p.kind === 'group' && z === 'group') assignStudentToGroup(p.id, v);
         if (p.kind === 'agenda' && z === 'agenda') handleAgendaPresetTrigger(p.catId, p.title, v);
       },
-      touchStart(e, p) {
-        if (['SELECT', 'BUTTON', 'INPUT'].includes(e.target.tagName)) return;
-        const t = e.touches[0]; let active = false, lastZone = null;
-        const move = (ev) => {
-          const tc = ev.touches[0];
-          if (!active) { if (Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY) < 10) return; active = true; this.ghost = document.createElement('div'); this.ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl text-white font-black text-xs shadow-xl pointer-events-none'; this.ghost.style.background = p.color || '#0f172a'; this.ghost.textContent = p.label; document.body.appendChild(this.ghost); }
-          ev.preventDefault(); this.ghost.style.left = (tc.clientX + 12) + 'px'; this.ghost.style.top = (tc.clientY - 14) + 'px';
-          const el = document.elementFromPoint(tc.clientX, tc.clientY)?.closest(`[data-drop-zone="${p.kind}"]`);
-          if (lastZone && lastZone !== el) lastZone.classList.remove('drop-target-active');
-          if (el) el.classList.add('drop-target-active');
-          lastZone = el;
-        };
-        const end = () => { document.removeEventListener('touchmove', move); document.removeEventListener('touchend', end); if (active && lastZone) this.execute(p, p.kind, lastZone.getAttribute('data-drop-val')); this.clear(); };
-        document.addEventListener('touchmove', move, { passive: false }); document.addEventListener('touchend', end);
-      }
+      clear() { this.payload = null; if (this.ghost) { this.ghost.remove(); this.ghost = null; } document.querySelectorAll('.drop-target-active').forEach(el => el.classList.remove('drop-target-active')); }
     };
 
     const atpSetupDnd = {
-      fromIdx: null,
-      ghost: null,
+      fromIdx: null, ghost: null,
       dragStart(e, idx) {
-        if (['BUTTON', 'SELECT', 'INPUT'].includes(e.target.tagName)) { e.preventDefault(); return; }
         this.fromIdx = idx;
         if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(idx)); }
       },
-      dragOver(e, toIdx) {
+      dragOver(e, idx) {
         e.preventDefault();
-        if (this.fromIdx === null || this.fromIdx === toIdx) return;
-        e.currentTarget.classList.add('atp-row-drag-over');
+        document.querySelectorAll('.atp-row-drag-over').forEach(el => el.classList.remove('atp-row-drag-over'));
+        if (this.fromIdx !== null && this.fromIdx !== idx) e.currentTarget.classList.add('atp-row-drag-over');
       },
-      dragLeave(e) {
-        e.currentTarget.classList.remove('atp-row-drag-over');
-      },
+      dragLeave(e) { e.currentTarget.classList.remove('atp-row-drag-over'); },
       drop(e, toIdx) {
         e.preventDefault();
-        e.currentTarget.classList.remove('atp-row-drag-over');
-        if (this.fromIdx !== null && ui.atpSetupModal?.items && reorderArrayItem(ui.atpSetupModal.items, this.fromIdx, toIdx)) {
+        const from = this.fromIdx !== null ? this.fromIdx : Number(e.dataTransfer?.getData('text/plain'));
+        this.clear();
+        if (ui.atpSetupModal && reorderArrayItem(ui.atpSetupModal.items, from, toIdx)) render();
+      },
+      touchStart(e, idx, label) {
+        if (e.target.closest('button')) return;
+        this.fromIdx = idx;
+        const t = e.touches[0], g = document.createElement('div');
+        g.textContent = `⋮⋮ ${label}`;
+        g.style.cssText = `position:fixed;left:${t.clientX}px;top:${t.clientY}px;transform:translate(-50%,-130%);background:#7c3aed;color:#fff;padding:6px 12px;border-radius:12px;font-weight:900;font-size:12px;z-index:9999;pointer-events:none;box-shadow:0 10px 25px rgba(0,0,0,.3);`;
+        document.body.appendChild(g); this.ghost = g;
+        const onMove = (ev) => {
+          const pt = ev.touches[0];
+          g.style.left = pt.clientX + 'px'; g.style.top = pt.clientY + 'px';
+          document.querySelectorAll('.atp-row-drag-over').forEach(el => el.classList.remove('atp-row-drag-over'));
+          const row = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-atp-idx]');
+          if (row && Number(row.dataset.atpIdx) !== this.fromIdx) row.classList.add('atp-row-drag-over');
+        };
+        const onEnd = (ev) => {
+          document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd);
+          const pt = ev.changedTouches[0], row = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('[data-atp-idx]');
+          const toIdx = row ? Number(row.dataset.atpIdx) : -1, from = this.fromIdx;
           this.clear();
-          render();
-        } else {
-          this.clear();
-        }
+          if (ui.atpSetupModal && toIdx >= 0 && reorderArrayItem(ui.atpSetupModal.items, from, toIdx)) render();
+        };
+        document.addEventListener('touchmove', onMove, { passive: true });
+        document.addEventListener('touchend', onEnd);
       },
       clear() {
         this.fromIdx = null;
-        document.querySelectorAll('.atp-row-drag-over').forEach(el => el.classList.remove('atp-row-drag-over'));
         if (this.ghost) { this.ghost.remove(); this.ghost = null; }
-      },
-      touchStart(e, fromIdx, label) {
-        if (['BUTTON', 'SELECT', 'INPUT'].includes(e.target.tagName)) return;
-        const t = e.touches[0];
-        let active = false, targetIdx = null, lastRow = null;
-        const move = (ev) => {
-          const tc = ev.touches[0];
-          if (!active) {
-            if (Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY) < 8) return;
-            active = true;
-            this.ghost = document.createElement('div');
-            this.ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl bg-purple-700 text-white font-black text-xs shadow-xl pointer-events-none';
-            this.ghost.textContent = `⋮⋮ ${label}`;
-            document.body.appendChild(this.ghost);
-          }
-          ev.preventDefault();
-          this.ghost.style.left = (tc.clientX + 12) + 'px';
-          this.ghost.style.top = (tc.clientY - 14) + 'px';
-          const row = document.elementFromPoint(tc.clientX, tc.clientY)?.closest('[data-atp-idx]');
-          if (lastRow && lastRow !== row) lastRow.classList.remove('atp-row-drag-over');
-          if (row) {
-            row.classList.add('atp-row-drag-over');
-            targetIdx = Number(row.getAttribute('data-atp-idx'));
-          } else {
-            targetIdx = null;
-          }
-          lastRow = row;
-        };
-        const end = () => {
-          document.removeEventListener('touchmove', move);
-          document.removeEventListener('touchend', end);
-          const didDrop = active && targetIdx !== null && targetIdx !== fromIdx && ui.atpSetupModal?.items && reorderArrayItem(ui.atpSetupModal.items, fromIdx, targetIdx);
-          this.clear();
-          if (didDrop) render();
-        };
-        document.addEventListener('touchmove', move, { passive: false });
-        document.addEventListener('touchend', end);
+        document.querySelectorAll('.atp-row-drag-over').forEach(el => el.classList.remove('atp-row-drag-over'));
       }
     };
 
-    const getFolderColWidth = (folder, key, fallback) => { const w = Number(folder?.colWidths?.[key]); return (w >= 48 && w <= 420) ? w : fallback; };
+    function getFolderColWidth(folder, key, fallback) {
+      const w = folder?.colWidths?.[key];
+      return (typeof w === 'number' && w >= 48) ? w : fallback;
+    }
+
     const colManager = {
-      startResize(e, key, fallbackPx) {
-        e.stopPropagation(); e.preventDefault();
+      startResize(e, key, fallback) {
+        e.preventDefault(); e.stopPropagation();
         const folder = getActiveFolder(getActiveClass()); if (!folder) return;
-        const startX = e.touches ? e.touches[0].clientX : e.clientX, startW = getFolderColWidth(folder, key, fallbackPx), cells = document.querySelectorAll(`[data-col-key="${CSS.escape(key)}"]`);
+        const startX = e.touches ? e.touches[0].clientX : e.clientX;
+        const startW = getFolderColWidth(folder, key, fallback);
+        const minW = key === '__name__' ? 105 : 52, maxW = 360;
         let curW = startW;
-        const move = (ev) => { const cx = ev.touches ? ev.touches[0].clientX : ev.clientX; curW = Math.max(48, Math.min(420, Math.round(startW + (cx - startX)))); cells.forEach(el => { el.style.width = curW + 'px'; el.style.minWidth = curW + 'px'; el.style.maxWidth = curW + 'px'; }); };
-        const end = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', end); document.removeEventListener('touchmove', move); document.removeEventListener('touchend', end); folder.colWidths = folder.colWidths || {}; folder.colWidths[key] = curW; saveState(); };
-        document.addEventListener('mousemove', move); document.addEventListener('mouseup', end); document.addEventListener('touchmove', move, { passive: false }); document.addEventListener('touchend', end);
+
+        const onMove = (ev) => {
+          const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
+          curW = Math.max(minW, Math.min(maxW, Math.round(startW + (cx - startX))));
+          document.querySelectorAll(`[data-col-key="${CSS.escape(key)}"]`).forEach(cell => {
+            cell.style.width = curW + 'px'; cell.style.minWidth = curW + 'px'; cell.style.maxWidth = curW + 'px';
+          });
+        };
+        const onEnd = () => {
+          document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onEnd);
+          document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd);
+          folder.colWidths = folder.colWidths || {};
+          folder.colWidths[key] = curW;
+          saveState();
+        };
+        document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onEnd);
+        document.addEventListener('touchmove', onMove, { passive: true }); document.addEventListener('touchend', onEnd);
       },
-      startDrag(e, kind, key, label) {
-        if (e.target.closest('.col-resize-handle') || ['BUTTON', 'INPUT'].includes(e.target.tagName)) return;
+
+      startDrag(e, kind, srcKey, label) {
+        if (e.target.closest('button,input,select,.col-resize-handle')) return;
         const startX = e.touches ? e.touches[0].clientX : e.clientX, startY = e.touches ? e.touches[0].clientY : e.clientY;
-        let active = false, ghost = null, targetKey = null;
-        const move = (ev) => {
+        let started = false, ghost = null, targetKey = null;
+
+        const onMove = (ev) => {
           const cx = ev.touches ? ev.touches[0].clientX : ev.clientX, cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
-          if (!active) { if (Math.hypot(cx - startX, cy - startY) < 8) return; active = true; ghost = document.createElement('div'); ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl bg-slate-900 text-white font-black text-xs shadow-xl pointer-events-none'; ghost.textContent = '⇄ ' + label; document.body.appendChild(ghost); }
-          ev.preventDefault(); ghost.style.left = (cx + 12) + 'px'; ghost.style.top = (cy - 14) + 'px';
+          if (!started && Math.hypot(cx - startX, cy - startY) < 8) return;
+          if (!started) {
+            started = true;
+            ghost = document.createElement('div');
+            ghost.textContent = `⇄ ${label}`;
+            ghost.style.cssText = 'position:fixed;background:#0f172a;color:#fff;padding:6px 12px;border-radius:10px;font-weight:900;font-size:12px;z-index:9999;pointer-events:none;box-shadow:0 8px 20px rgba(0,0,0,.3);transform:translate(-50%,-135%);';
+            document.body.appendChild(ghost);
+          }
+          ghost.style.left = cx + 'px'; ghost.style.top = cy + 'px';
           document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
           const th = document.elementFromPoint(cx, cy)?.closest(`th[data-drag-kind="${kind}"]`);
-          targetKey = (th && th.getAttribute('data-col-key') !== key) ? th.getAttribute('data-col-key') : null;
-          if (targetKey && th) th.classList.add('col-drag-target');
+          if (th && th.dataset.colKey !== srcKey) { targetKey = th.dataset.colKey; th.classList.add('col-drag-target'); }
+          else targetKey = null;
         };
-        const end = () => {
-          document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', end); document.removeEventListener('touchmove', move); document.removeEventListener('touchend', end);
+        const onEnd = () => {
+          document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onEnd);
+          document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd);
           document.querySelectorAll('.col-drag-target').forEach(el => el.classList.remove('col-drag-target'));
           if (ghost) ghost.remove();
-          if (active && targetKey) {
+          if (started && targetKey && targetKey !== srcKey) {
             const folder = getActiveFolder(getActiveClass());
-            if (folder && kind === 'grade') { const fI = folder.columns.findIndex(c => c.id === key), tI = folder.columns.findIndex(c => c.id === targetKey); if (fI !== -1 && tI !== -1) { const [m] = folder.columns.splice(fI, 1); folder.columns.splice(tI, 0, m); saveState(); render(); } }
-            if (folder && kind === 'attendance') { const fI = folder.attendanceDates.indexOf(key), tI = folder.attendanceDates.indexOf(targetKey); if (fI !== -1 && tI !== -1) { const [m] = folder.attendanceDates.splice(fI, 1); folder.attendanceDates.splice(tI, 0, m); saveState(); render(); } }
+            if (folder && kind === 'grade') {
+              const from = folder.columns.findIndex(c => c.id === srcKey), to = folder.columns.findIndex(c => c.id === targetKey);
+              if (reorderArrayItem(folder.columns, from, to)) { saveState(); render(); }
+            } else if (folder && kind === 'attendance') {
+              const from = folder.attendanceDates.indexOf(srcKey), to = folder.attendanceDates.indexOf(targetKey);
+              if (reorderArrayItem(folder.attendanceDates, from, to)) { saveState(); render(); }
+            }
           }
         };
-        document.addEventListener('mousemove', move); document.addEventListener('mouseup', end); document.addEventListener('touchmove', move, { passive: false }); document.addEventListener('touchend', end);
+        document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onEnd);
+        document.addEventListener('touchmove', onMove, { passive: true }); document.addEventListener('touchend', onEnd);
       }
     };
 
-    function parseStudentCell(raw) {
-      const clean = String(raw || '').trim().replace(/\s+/g, ' '); if (!clean) return null;
-      if (clean.includes(',')) { const [l, ...r] = clean.split(','); return { lastName: l.trim().toUpperCase(), firstName: r.join(' ').trim() }; }
-      const p = clean.split(' '); if (p.length === 1) return { lastName: p[0].toUpperCase(), firstName: '' };
-      const upper = p.filter(w => w === w.toUpperCase() && w !== w.toLowerCase()), rest = p.filter(w => !(w === w.toUpperCase() && w !== w.toLowerCase()));
-      return (upper.length && rest.length) ? { lastName: upper.join(' ').toUpperCase(), firstName: rest.join(' ') } : { lastName: p[0].toUpperCase(), firstName: p.slice(1).join(' ') };
-    }
+    // =========================================================================
+    // 9. IMPORT EXCEL, EXPORT CSV/JSON & SAUVEGARDES INTERNES
+    // =========================================================================
     function handleExcelFileUpload(e) {
       const file = e.target.files?.[0]; if (!file) return;
-      if (typeof XLSX === 'undefined') return alert('Bibliothèque Excel en cours de chargement, réessaie dans 2 secondes.');
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
-          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]], ref = ws['!ref'];
+          if (typeof XLSX === 'undefined') return alert('Bibliothèque Excel en cours de chargement.');
+          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+          const sheet = wb.Sheets[wb.SheetNames[0]], ref = sheet['!ref'];
           if (!ref) return alert('Feuille vide.');
-          const maxR = XLSX.utils.decode_range(ref).e.r, rows = [];
-          for (let r = 1; r <= maxR; r++) { const cell = ws[XLSX.utils.encode_cell({ r, c: 0 })]; if (cell?.v !== undefined && cell?.v !== null) { const parsed = parseStudentCell(cell.v); if (parsed?.lastName) rows.push(parsed); } }
-          if (!rows.length) return alert('Aucun élève trouvé à partir de A2.');
-          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Classe Excel', rows };
+          const maxRow = XLSX.utils.decode_range(ref).e.r, rows = [];
+          for (let r = 1; r <= maxRow; r++) {
+            const cell = sheet[XLSX.utils.encode_cell({ r, c: 0 })], raw = cell ? String(cell.v ?? '').trim() : '';
+            if (!raw) continue;
+            const st = parseStudentLine(raw); if (st) rows.push(st);
+          }
+          if (!rows.length) return alert('Aucun élève trouvé dans la colonne A à partir de A2.');
+          ui.excelImportPreview = { fileName: file.name, suggestedClassName: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Classe importée', rows };
           render();
-        } catch (err) { alert('Erreur lecture fichier Excel.'); }
+        } catch (err) { alert('Erreur Excel : ' + err.message); }
       };
       reader.readAsArrayBuffer(file); e.target.value = '';
     }
     function confirmExcelImport(mode) {
       const p = ui.excelImportPreview; if (!p) return;
-      const newStudents = p.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
+      const fresh = p.rows.map(r => ({ id: 'st_' + uid(), lastName: r.lastName, firstName: r.firstName }));
       if (mode === 'newClass') {
-        const cls = makeEmptyClassShell('cls_' + uid(), ($('excel-new-classname')?.value || p.suggestedClassName).trim() || 'Nouvelle classe');
-        cls.students = newStudents; state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id; ui.clsTab = 'grades';
-      } else { const cls = getActiveClass(); if (cls) cls.students.push(...newStudents); }
-      ui.excelImportPreview = null; saveState(); render();
+        const name = ($('excel-new-classname')?.value || '').trim() || p.suggestedClassName;
+        const cls = makeEmptyClassShell('cls_' + uid(), name); cls.students = fresh;
+        state.classes.push(cls); state.activeClassId = cls.id; ui.activeFolderId = cls.folders[0].id;
+      } else { const cls = getActiveClass(); if (cls) cls.students.push(...fresh); }
+      ui.excelImportPreview = null; ui.clsTab = 'grades'; saveState(); render();
     }
-
-    // Sauvegardes & Réinit
+    function exportClassCSV() {
+      const c = getActiveClass(), f = getActiveFolder(c); if (!c || !f) return;
+      const rows = [['Nom', 'Prénom', ...f.columns.map(col => col.title), 'Moyenne']];
+      getSortedStudents(c).forEach(s => rows.push([s.lastName, s.firstName, ...f.columns.map(col => col.values[s.id] ?? ''), computeStudentFolderAverage(f, s.id)]));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = `${c.name}_${f.name}.csv`; a.click();
+    }
     function getInternalBackups() { try { return JSON.parse(localStorage.getItem(BACKUPS_KEY) || '[]'); } catch (e) { return []; } }
     function saveInternalBackups(list) { try { localStorage.setItem(BACKUPS_KEY, JSON.stringify(list)); } catch (e) {} }
     function createInternalSnapshot(label = 'Sauvegarde auto', silent = true) {
-      const snaps = getInternalBackups(), totalSt = state.classes.reduce((a, c) => a + c.students.length, 0);
-      snaps.unshift({ id: 'snap_' + uid(), label, createdAt: Date.now(), summary: `${state.classes.length} classe(s), ${totalSt} élève(s), ${state.evaluations.length} éval(s), ${state.tournaments.length} tournoi(s)`, data: JSON.parse(JSON.stringify(state)) });
-      saveInternalBackups(snaps.slice(0, state.backupSchedule?.maxSnapshots || 8));
-      if (!silent) alert('✅ Sauvegarde interne enregistrée.');
+      const snaps = getInternalBackups(), max = state.backupSchedule?.maxSnapshots || 8;
+      const studCount = state.classes.reduce((a, c) => a + c.students.length, 0);
+      snaps.unshift({ id: 'snp_' + uid(), label, createdAt: Date.now(), summary: `${state.classes.length} cl. (${studCount} él.) · ${state.evaluations.length} grilles · ${state.tournaments.length} tournois · ${state.atpTournaments.length} ATP`, data: JSON.parse(JSON.stringify(state)) });
+      saveInternalBackups(snaps.slice(0, max)); state.backupSchedule.lastAutoBackupAt = Date.now();
+      if (!silent) saveState(false);
     }
     function restoreInternalSnapshot(id) {
-      const s = getInternalBackups().find(x => x.id === id);
-      if (s && confirm(`Restaurer "${s.label}" du ${new Date(s.createdAt).toLocaleString('fr-FR')} ?`)) { createInternalSnapshot('Avant restauration', true); state = hydrateState(s.data); saveState(); render(); }
+      const snap = getInternalBackups().find(s => s.id === id);
+      if (!snap || !confirm(`Restaurer "${snap.label}" ?`)) return;
+      createInternalSnapshot('Avant restauration', true); state = hydrateState(snap.data); saveState(); render();
     }
-    function checkScheduledAutoBackup() {
-      const sched = state.backupSchedule; if (!sched || sched.frequency === 'off') return;
-      const now = Date.now(), intervals = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
-      if (now - (sched.lastAutoBackupAt || 0) >= (intervals[sched.frequency] ?? 86400000)) { createInternalSnapshot('Sauvegarde automatique', true); sched.lastAutoBackupAt = now; saveState(false); }
+    function checkAutoBackupSchedule() {
+      const freq = state.backupSchedule?.frequency || 'daily'; if (freq === 'off') return;
+      const intervals = { startup: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
+      if (Date.now() - (state.backupSchedule.lastAutoBackupAt || 0) >= (intervals[freq] ?? 86400000)) { createInternalSnapshot(`Auto (${freq})`, true); saveState(false); }
     }
+    function exportFullJSON() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })); a.download = `EPS_Suite_Complet_${todayISO()}.json`; a.click(); }
     function exportModuleJSON(modId) {
-      const mod = MODULES.find(m => m.id === modId); if (!mod?.backupKeys) return;
-      const payload = { app: 'EPS_SUITE_PRO_MODULE', moduleId: mod.id, moduleTitle: mod.title, exportedAt: new Date().toISOString(), data: {} };
+      const mod = MODULES.find(m => m.id === modId); if (!mod || !mod.backupKeys) return;
+      const payload = { _epsModuleBackup: true, moduleId: mod.id, moduleTitle: mod.title, exportedAt: Date.now(), data: {} };
       mod.backupKeys.forEach(k => payload.data[k] = state[k]);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })); a.download = `EPS_${mod.id}_${todayISO()}.json`; a.click();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })); a.download = `EPS_${mod.title.replace(/\s+/g, '_')}_${todayISO()}.json`; a.click();
     }
-    function exportFullJSON() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })); a.download = `EPS_Suite_Pro_Complet_${todayISO()}.json`; a.click(); }
     function importAnyJSON(e) {
       const f = e.target.files?.[0]; if (!f) return;
-      const r = new FileReader(); r.onload = (ev) => {
+      const r = new FileReader();
+      r.onload = (ev) => {
         try {
           const parsed = JSON.parse(ev.target.result); createInternalSnapshot('Avant import fichier', true);
-          if (parsed?.app === 'EPS_SUITE_PRO_MODULE' && parsed.data) { Object.keys(parsed.data).forEach(k => state[k] = parsed.data[k]); state = hydrateState(state); saveState(); render(); alert(`✅ Module "${parsed.moduleTitle}" importé !`); }
-          else { state = hydrateState(parsed); saveState(); render(); alert('✅ Sauvegarde complète importée !'); }
+          if (parsed && parsed._epsModuleBackup && parsed.data) { state = hydrateState({ ...state, ...parsed.data }); alert(`Module "${parsed.moduleTitle}" restauré avec succès !`); }
+          else { state = hydrateState(parsed); alert('Sauvegarde complète restaurée avec succès !'); }
+          saveState(); render();
         } catch (err) { alert('Fichier JSON invalide.'); }
-      }; r.readAsText(f); e.target.value = '';
+      };
+      r.readAsText(f); e.target.value = '';
     }
-    function resetSuiviDeClasseNewYear(keepClassNames) {
-      if (!confirm(keepClassNames ? 'Vider tous les élèves, notes, appels et groupes en conservant les noms des classes ?' : 'Supprimer toutes les classes ?')) return;
-      createInternalSnapshot('Avant rentrée Suivi de classe', true);
-      state.classes = keepClassNames ? state.classes.map(c => makeEmptyClassShell(c.id, c.name)) : [];
+    function resetSuiviDeClasseNewYear(keepNames) {
+      if (!confirm(keepNames ? 'Vider tous les élèves, notes et dispenses en gardant les noms des classes ?' : 'Supprimer toutes les classes ?')) return;
+      createInternalSnapshot('Avant réinit. Suivi de classe', true);
+      state.classes = keepNames ? state.classes.map(c => makeEmptyClassShell(c.id, c.name)) : [];
       state.activeClassId = state.classes[0]?.id || ''; ui.activeFolderId = state.classes[0]?.folders[0]?.id || null;
       saveState(); render();
     }
     function resetFullNewYearEverything() {
-      if (!confirm('Réinitialiser classes, tournois, ATP et séances d’agenda pour la nouvelle année ?')) return;
-      createInternalSnapshot('Avant réinit. complète Nouvelle Année', true);
-      state.classes = []; state.activeClassId = ''; state.tournaments = []; state.activeTournamentId = ''; state.atpTournaments = []; state.activeAtpId = ''; state.agendaEvents = [];
+      if (!confirm('Confirmer la réinitialisation complète pour la nouvelle année scolaire ?')) return;
+      createInternalSnapshot('Archive fin année scolaire', true);
+      state.classes = []; state.activeClassId = ''; state.tournaments = []; state.activeTournamentId = ''; state.atpTournaments = []; state.activeAtpId = '';
+      state.agendaEvents = state.agendaEvents.filter(e => !e.classId);
       saveState(); render();
     }
 
-    // Sync P2P avec sécurité anti-écrasement
-    function handleIncomingSyncState(remoteRaw) {
-      const remote = hydrateState(remoteRaw);
-      const localStats = computeStateRichness(state);
-      const remoteStats = computeStateRichness(remote);
-      const isDowngrade =
-        (localStats.score > 0 && remoteStats.score === 0) ||
-        (localStats.classes > 0 && remoteStats.classes < localStats.classes) ||
-        (localStats.students > 0 && remoteStats.students < localStats.students) ||
-        (localStats.evals > 0 && remoteStats.evals < localStats.evals) ||
-        (localStats.score > 20 && remoteStats.score < localStats.score * 0.65);
+    // =========================================================================
+    // 10. SYNCHRONISATION P2P & AUDIO
+    // =========================================================================
+    const syncManager = {
+      peer: null, conn: null, status: 'offline', statusText: 'Hors ligne', pendingRemoteState: null,
+      init(rawCode) {
+        const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!clean) return;
+        state.syncCode = clean; saveState(false); this.destroyPeer();
+        if (typeof Peer === 'undefined') { this.statusText = 'PeerJS indisponible'; render(); return; }
+        this.status = 'connecting'; this.statusText = `Connexion ${clean}...`; render();
+        const hostId = 'eps-suite-host-' + clean, p = new Peer(hostId); this.peer = p;
+        p.on('open', () => { this.status = 'connected'; this.statusText = `Hôte prêt (${clean})`; render(); });
+        p.on('connection', (c) => this.setupConn(c));
+        p.on('error', (err) => {
+          if (err.type === 'unavailable-id') {
+            p.destroy(); const guest = new Peer(); this.peer = guest;
+            guest.on('open', () => this.setupConn(guest.connect(hostId, { reliable: true })));
+          } else { this.status = 'offline'; this.statusText = 'Erreur : ' + err.type; render(); }
+        });
+      },
+      setupConn(c) {
+        this.conn = c;
+        c.on('open', () => {
+          this.status = 'connected';
+          this.statusText = `Synchronisé (${state.syncCode})`;
+          c.send({ type: 'HELLO_STATE', payload: state, richness: computeStateRichness(state) });
+          render();
+        });
+        c.on('data', (msg) => {
+          if (!msg || !msg.payload) return;
+          const incoming = hydrateState(msg.payload);
+          const localStats = computeStateRichness(state);
+          const remoteStats = computeStateRichness(incoming);
 
-      if (isDowngrade) {
-        createInternalSnapshot('Sécurité avant transfert P2P', true);
-        ui.syncConflictModal = { remoteState: remote, localStats, remoteStats };
-        render();
-        return;
-      }
+          if (msg.type === 'HELLO_STATE') {
+            if (localStats.score > 0 && remoteStats.score === 0) {
+              this.sendState();
+              return;
+            }
+            if (localStats.score === 0 && remoteStats.score > 0) {
+              state = incoming; saveState(false, true); render();
+              return;
+            }
+            if (localStats.score > 0 && remoteStats.score < localStats.score * 0.7) {
+              createInternalSnapshot('Sécurité avant conflit P2P', true);
+              this.pendingRemoteState = incoming;
+              ui.syncConflictModal = { localStats, remoteStats };
+              render();
+              return;
+            }
+          }
 
-      if ((remote.updatedAt || 0) > (state.updatedAt || 0)) {
-        state = remote;
-        saveState(false);
-        render();
-      }
-    }
+          if (msg.type === 'STATE_SYNC' || msg.type === 'HELLO_STATE') {
+            if (incoming.updatedAt > (state.updatedAt || 0)) {
+              if (localStats.score > 0 && remoteStats.score < localStats.score * 0.5) {
+                createInternalSnapshot('Sécurité avant écrasement P2P', true);
+                this.pendingRemoteState = incoming;
+                ui.syncConflictModal = { localStats, remoteStats };
+                render();
+                return;
+              }
+              state = incoming; saveState(false, true); render();
+            }
+          }
+        });
+        c.on('close', () => { this.status = 'connecting'; this.statusText = 'Reconnexion...'; render(); });
+      },
+      sendState() {
+        if (this.conn?.open && !ui.syncConflictModal) {
+          this.conn.send({ type: 'STATE_SYNC', payload: state, richness: computeStateRichness(state) });
+        }
+      },
+      destroyPeer() { if (this.conn) try { this.conn.close(); } catch (e) {} if (this.peer) try { this.peer.destroy(); } catch (e) {} this.conn = null; this.peer = null; },
+      disconnect() { this.destroyPeer(); state.syncCode = ''; this.status = 'offline'; this.statusText = 'Hors ligne'; saveState(false); render(); }
+    };
 
     function acceptIncomingSyncState() {
-      if (!ui.syncConflictModal) return;
-      createInternalSnapshot('Avant remplacement par appareil distant', true);
-      state = hydrateState(ui.syncConflictModal.remoteState);
-      ui.syncConflictModal = null;
-      saveState(false, true);
-      render();
+      if (syncManager.pendingRemoteState) {
+        state = syncManager.pendingRemoteState;
+        syncManager.pendingRemoteState = null;
+        ui.syncConflictModal = null;
+        saveState(false, true);
+        render();
+      }
     }
 
     function rejectIncomingSyncState() {
+      syncManager.pendingRemoteState = null;
       ui.syncConflictModal = null;
-      state.updatedAt = Date.now();
       saveState(true, true);
       render();
     }
 
-    const syncManager = {
-      peer: null, conn: null, status: 'offline', statusText: 'Non connecté.',
-      init(rawCode) {
-        const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!clean) return;
-        state.syncCode = clean; saveState(false);
-        if (typeof Peer === 'undefined') return setTimeout(() => this.init(clean), 600);
-        this.disconnect(false); this.status = 'connecting'; this.statusText = `Recherche "${clean}"...`; render();
-        const hostId = 'eps-pro-host-' + clean, p = new Peer(hostId); this.peer = p;
-        p.on('open', () => { this.status = 'connecting'; this.statusText = `En attente sur "${clean}"...`; render(); });
-        p.on('connection', (c) => this.bind(c));
-        p.on('error', (err) => {
-          if (err.type === 'unavailable-id') {
-            p.destroy(); const g = new Peer(); this.peer = g;
-            g.on('open', () => { const c = g.connect(hostId, { reliable: true }); this.bind(c); });
-          } else { this.status = 'offline'; this.statusText = 'Erreur réseau.'; render(); }
-        });
-      },
-      bind(c) {
-        this.conn = c;
-        c.on('open', () => { this.status = 'connected'; this.statusText = `Connecté (${state.syncCode})`; this.sendState(); render(); });
-        c.on('data', (d) => { if (d?.type === 'SYNC_STATE' && d.payload) { handleIncomingSyncState(d.payload); } });
-        c.on('close', () => { this.status = 'offline'; this.statusText = 'Déconnecté.'; render(); });
-      },
-      sendState() { if (this.conn?.open) this.conn.send({ type: 'SYNC_STATE', payload: state }); },
-      disconnect(clear = true) { if (this.peer) { this.peer.destroy(); this.peer = null; } this.conn = null; this.status = 'offline'; this.statusText = 'Déconnecté.'; if (clear) { state.syncCode = ''; saveState(false); } render(); }
-    };
+    function playBeep(freq = 660, dur = 0.25) {
+      try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), osc = ctx.createOscillator(), g = ctx.createGain(); osc.frequency.value = freq; g.gain.setValueAtTime(0.15, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur); osc.connect(g); g.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + dur); } catch (e) {}
+    }
 
     // =========================================================================
-    // 9. DÉMARRAGE
+    // 11. DÉMARRAGE
     // =========================================================================
-    checkScheduledAutoBackup();
-    render(true);
-    if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
+    window.addEventListener('DOMContentLoaded', () => {
+      checkAutoBackupSchedule();
+      render(true);
+      if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 500);
+    });
   </script>
 </body>
 </html>
