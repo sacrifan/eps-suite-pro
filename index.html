@@ -156,6 +156,7 @@
       { id: 'aleatoire', title: 'Aléatoire', topTitle: 'ALÉATOIRE', icon: '🎡', sub: 'Fonction aléatoire paramétrable', color: 'from-cyan-600/90 to-sky-700/90', backupKeys: ['randomLists', 'activeRandomListId'], badge: () => `${state.randomLists.length} liste(s)`, render: () => renderAleatoire() },
       { id: 'agenda', title: 'Agenda & PP', topTitle: 'AGENDA & PP', icon: '📅', sub: 'Emploi de temps, calendrier, évènements', color: 'from-slate-700/90 to-slate-900/90', backupKeys: ['agendaCategories', 'agendaEvents'], badge: () => `${state.agendaEvents.filter(e => e.date === todayISO()).length} aujourd'hui`, render: () => renderAgenda() },
       { id: 'plaquette', title: 'Plaquette Coach', topTitle: 'PLAQUETTE COACH', icon: '🖊️', sub: 'Outil Coaching', color: 'from-lime-600/90 to-green-700/90', backupKeys: ['coachBoard'], badge: () => (APP_CONFIG.sports.find(s => s.id === state.coachBoard.sport) || APP_CONFIG.sports[0]).label, render: () => renderPlaquetteCoach() },
+      { id: 'ressources', title: 'Ressources', topTitle: 'RESSOURCES PÉDAGOGIQUES', icon: '🗂️', sub: 'Audio, vidéo, images, fiches et dossiers', color: 'from-fuchsia-600/90 to-purple-800/90', backupKeys: ['resourceFolders', 'resources'], badge: () => `${state.resources.length} fichier(s)`, render: () => renderRessources() },
       { id: 'reglages', title: 'Réglages', topTitle: 'RÉGLAGES & SAUVEGARDES', icon: '⚙️', sub: "Paramètres de l'application", color: 'from-zinc-700/90 to-neutral-900/90', backupKeys: null, badge: () => `${getInternalBackups().length} sauv.`, render: () => renderReglages() }
     ];
 
@@ -201,7 +202,8 @@
         atpTournaments: [], activeAtpId: '',
         timers: [{ id: 'tm1', label: 'Chrono 1', mode: 'chrono', color: '#3b82f6', durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false }],
         randomLists: [], activeRandomListId: '',
-        agendaCategories: defaultAgendaCategories(), agendaEvents: []
+        agendaCategories: defaultAgendaCategories(), agendaEvents: [],
+        resourceFolders: [], resources: []
       };
     }
 
@@ -211,7 +213,7 @@
       s.appOrder = Array.isArray(s.appOrder) ? s.appOrder.filter(id => validIds.includes(id)) : [...validIds];
       validIds.forEach(id => { if (!s.appOrder.includes(id)) s.appOrder.push(id); });
 
-      ['tournaments', 'classes', 'evalFolders', 'evaluations', 'atpTournaments', 'randomLists', 'agendaEvents'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
+      ['tournaments', 'classes', 'evalFolders', 'evaluations', 'atpTournaments', 'randomLists', 'agendaEvents', 'resourceFolders', 'resources'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
       if (!Array.isArray(s.timers) || !s.timers.length) s.timers = base.timers;
       if (!Array.isArray(s.agendaCategories) || !s.agendaCategories.length) s.agendaCategories = defaultAgendaCategories();
       s.agendaCategories.forEach(c => { if (!Array.isArray(c.presets)) c.presets = [c.name]; });
@@ -239,7 +241,7 @@
           f.attendanceDates = Array.isArray(f.attendanceDates) ? f.attendanceDates : [];
           f.columns = Array.isArray(f.columns) ? f.columns : [];
         });
-        c.groupConfigs.forEach(gc => { gc.assignments = gc.assignments || {}; gc.referees = gc.referees || {}; });
+        c.groupConfigs.forEach(gc => { gc.assignments = gc.assignments || {}; gc.referees = gc.referees || {}; gc.locked = Boolean(gc.locked); });
         if (!Array.isArray(c.dispensations)) c.dispensations = [];
       });
       return s;
@@ -267,7 +269,8 @@
       agFormColor: '#059669', agPrefillCatId: '', agPrefillTitle: '', agCourseBuilderModal: false, agCourseDays: [1, 4],
       agHolidayModalOpen: false, agHolidayStartDate: todayISO(), agHolidayEndDate: addDaysISO(todayISO(), 13),
       regTab: 'internal',
-      syncConflictModal: null
+      syncConflictModal: null,
+      resFolderNav: null, resMoveTarget: null, resPreviewItem: null, resTextModal: null, resFilterKind: 'all', resSearch: ''
     };
 
     let saveTimer = null;
@@ -773,8 +776,8 @@
           </div>`;
       }
 
-      if (ui.clsTab === 'attendance' && folder) {
-        const dates = folder.attendanceDates || [todayISO()], defaultNamePx = compact ? 145 : 175, defaultDatePx = compact ? 64 : 78;
+if (ui.clsTab === 'attendance' && folder) {
+        const dates = folder.attendanceDates || [todayISO()], defaultNamePx = compact ? 145 : 175, defaultDatePx = compact ? 128 : 148;
         const namePx = getFolderColWidth(folder, '__name__', defaultNamePx);
         html += `
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -790,8 +793,16 @@
                 <tr class="bg-slate-100 border-b border-slate-300">
                   <th data-col-key="__name__" style="width:${namePx}px;min-width:${namePx}px;max-width:${namePx}px;" class="sticky-corner bg-slate-100 py-2 px-3 text-left font-extrabold border-r border-slate-200 relative"><span class="block truncate pr-2">Élève (${sortedStudents.length})</span><span onmousedown="colManager.startResize(event,'__name__',${defaultNamePx})" ontouchstart="colManager.startResize(event,'__name__',${defaultNamePx})" class="col-resize-handle"></span></th>
                   ${dates.map(d => {
-                    const wPx = getFolderColWidth(folder, d, defaultDatePx), lbl = `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-                    return `<th data-col-key="${d}" data-drag-kind="attendance" onmousedown="colManager.startDrag(event,'attendance','${d}','${lbl}')" ontouchstart="colManager.startDrag(event,'attendance','${d}','${lbl}')" style="width:${wPx}px;min-width:${wPx}px;max-width:${wPx}px;" class="sticky-head bg-slate-100 py-2 px-1.5 text-center font-extrabold border-r border-slate-200 relative cursor-grab active:cursor-grabbing"><div class="flex items-center justify-center gap-1 pr-1.5"><span class="truncate">${lbl}</span><button type="button" onclick="deleteAttendanceDate('${d}')" class="w-4 h-4 rounded hover:bg-red-100 text-[10px] text-slate-500 hover:text-red-600 font-black shrink-0 flex items-center justify-center">✕</button></div><span onmousedown="colManager.startResize(event,'${d}',${defaultDatePx})" ontouchstart="colManager.startResize(event,'${d}',${defaultDatePx})" class="col-resize-handle"></span></th>`;
+                    const wPx = Math.max(126, getFolderColWidth(folder, d, defaultDatePx)), lbl = `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+                    let nbPresent = 0, nbAbsent = 0, nbDisp = 0;
+                    sortedStudents.forEach(st => {
+                      const disp = getActiveStudentDispensation(cls, st.id);
+                      const code = folder.attendance?.[st.id + '_' + d] || (disp ? 'D' : 'P');
+                      if (code === 'P' || code === 'R') nbPresent++;
+                      else if (code === 'A') nbAbsent++;
+                      else if (code === 'D') nbDisp++;
+                    });
+                    return `<th data-col-key="${d}" data-drag-kind="attendance" onmousedown="colManager.startDrag(event,'attendance','${d}','${lbl}')" ontouchstart="colManager.startDrag(event,'attendance','${d}','${lbl}')" style="width:${wPx}px;min-width:${wPx}px;max-width:${wPx}px;" class="sticky-head bg-slate-100 py-2 px-1.5 text-left font-extrabold border-r border-slate-200 relative cursor-grab active:cursor-grabbing"><div class="flex items-center justify-between gap-1 pr-1.5"><div class="flex items-center gap-1 flex-wrap min-w-0"><span class="font-black text-slate-900 shrink-0">${lbl}</span><span class="inline-flex items-center gap-0.5 text-[10px] font-extrabold leading-none"><span title="Présents (dont retards)" class="px-1 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300">✅${nbPresent}</span><span title="Absents" class="px-1 py-0.5 rounded bg-red-100 text-red-900 border border-red-300">❌${nbAbsent}</span><span title="Dispensés" class="px-1 py-0.5 rounded bg-rose-200 text-rose-950 border border-rose-300">🩹${nbDisp}</span></span></div><button type="button" onclick="deleteAttendanceDate('${d}')" class="w-4 h-4 rounded hover:bg-red-100 text-[10px] text-slate-500 hover:text-red-600 font-black shrink-0 flex items-center justify-center">✕</button></div><span onmousedown="colManager.startResize(event,'${d}',${defaultDatePx})" ontouchstart="colManager.startResize(event,'${d}',${defaultDatePx})" class="col-resize-handle"></span></th>`;
                   }).join('')}
                 </tr>
               </thead>
@@ -808,47 +819,54 @@
           </div>`;
       }
 
-      if (ui.clsTab === 'groups' && gcfg) {
+if (ui.clsTab === 'groups' && gcfg) {
+        const isLocked = Boolean(gcfg.locked);
         const unassigned = cls.students.filter(s => !gcfg.assignments[s.id] || !gcfg.groups.some(g => g.id === gcfg.assignments[s.id]));
         const refCount = cls.students.filter(s => gcfg.assignments[s.id] && gcfg.referees?.[s.id]).length;
         html += `
           <div class="bg-white rounded-2xl p-3 shadow-sm border flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-1.5">
-              <select onchange="getActiveClass().activeGroupConfigId=this.value;saveState();render()" class="min-w-[160px] bg-indigo-50 text-indigo-950 font-extrabold text-xs rounded-xl px-3 py-1.5 border border-indigo-200">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select>
-              <button onclick="renameItem(getActiveGroupConfig(getActiveClass()),'Nom de la configuration :')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">Renommer</button>
+              <select onchange="getActiveClass().activeGroupConfigId=this.value;saveState();render()" class="min-w-[160px] bg-indigo-50 text-indigo-950 font-extrabold text-xs rounded-xl px-3 py-1.5 border border-indigo-200">${cls.groupConfigs.map(cfg => `<option value="${cfg.id}" ${cfg.id === gcfg.id ? 'selected' : ''}>${cfg.locked ? '🔒 ' : ''}${esc(cfg.name)} (${cfg.groups.length})</option>`).join('')}</select>
+              ${!isLocked ? `<button onclick="renameItem(getActiveGroupConfig(getActiveClass()),'Nom de la configuration :')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">Renommer</button>` : ''}
               <button onclick="createGroupConfig()" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold">+ Config</button>
-              ${cls.groupConfigs.length > 1 ? `<button onclick="deleteGroupConfig('${gcfg.id}')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕</button>` : ''}
+              ${!isLocked && cls.groupConfigs.length > 1 ? `<button onclick="deleteGroupConfig('${gcfg.id}')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">✕</button>` : ''}
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="toggleGroupConfigLock()" class="px-3 py-1.5 rounded-xl text-xs font-black border shadow-sm transition ${isLocked ? 'bg-amber-400 text-slate-950 border-amber-500' : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'}">${isLocked ? '🔒 Verrouillé' : '🔓 Verrouiller'}</button>
               ${refCount ? `<span class="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold">📣 ${refCount} arbitre(s)</span>` : ''}
-              <button onclick="addGroupToConfig()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Groupe</button>
-              <button onclick="autoDistributeGroups('random')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">🎲 Aléatoire</button>
-              <button onclick="autoDistributeGroups('balanced')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">⚖️ Équilibrer</button>
+              ${!isLocked ? `
+                <button onclick="addGroupToConfig()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Groupe</button>
+                <button onclick="autoDistributeGroups('random')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">🎲 Aléatoire</button>
+                <button onclick="autoDistributeGroups('balanced')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">⚖️ Équilibrer</button>
+              ` : ''}
               ${gcfg.groups.length >= 3 && gcfg.groups.length <= 8 ? `<button onclick="sendGroupsToTournament()" class="px-2.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold">🏆 Tournoi</button>` : ''}
             </div>
           </div>
-          <div data-drop-zone="group" data-drop-val="" ondragover="dnd.over(event)" ondragleave="dnd.leave(event)" ondrop="dnd.drop(event,'group','')" class="bg-amber-50 rounded-2xl p-2.5 border border-amber-200 space-y-1.5">
-            <div class="flex items-center justify-between gap-2"><span class="text-xs font-extrabold text-amber-900">Sans groupe (${unassigned.length})</span><span class="text-[11px] font-semibold text-amber-800/80">Glisse un élève vers un groupe ou ici</span></div>
+          ${isLocked ? `<div class="bg-amber-100 border border-amber-300 text-amber-950 rounded-2xl px-3.5 py-2 text-xs font-extrabold flex items-center justify-between gap-2"><span>🔒 Composition verrouillée — aucune modification d'élève, de nom ou de couleur n'est possible.</span><button type="button" onclick="toggleGroupConfigLock()" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] shrink-0">Déverrouiller</button></div>` : ''}
+          ${(!isLocked || unassigned.length > 0) ? `
+          <div ${!isLocked ? `data-drop-zone="group" data-drop-val="" ondragover="dnd.over(event)" ondragleave="dnd.leave(event)" ondrop="dnd.drop(event,'group','')"` : ''} class="bg-amber-50 rounded-2xl p-2.5 border border-amber-200 space-y-1.5">
+            <div class="flex items-center justify-between gap-2"><span class="text-xs font-extrabold text-amber-900">Sans groupe (${unassigned.length})</span>${!isLocked ? `<span class="text-[11px] font-semibold text-amber-800/80">Glisse un élève vers un groupe ou ici</span>` : ''}</div>
             ${unassigned.length ? `<div class="grid grid-cols-1 md:grid-cols-3 gap-1.5">${unassigned.map(st => {
               const full = `${st.lastName} ${st.firstName}`.trim();
-              return `<div draggable="true" ondragstart="dnd.dragStart(event,{kind:'group',id:'${st.id}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'group',id:'${st.id}',label:'👤 ${esc(full)}',color:'#4f46e5'})" class="bg-white p-2 rounded-xl border border-amber-200 flex flex-wrap items-center justify-between gap-1 cursor-grab"><div class="flex items-center gap-1.5 min-w-0"><span class="text-slate-400 font-black text-xs">⋮⋮</span><span class="font-bold text-xs truncate">${esc(full)}</span></div><div class="flex flex-wrap gap-1">${gcfg.groups.map(g => `<button onclick="assignStudentToGroup('${st.id}','${g.id}')" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold" style="background:${g.color};color:${g.text}">+ ${esc(g.name)}</button>`).join('')}</div></div>`;
+              return `<div ${!isLocked ? `draggable="true" ondragstart="dnd.dragStart(event,{kind:'group',id:'${st.id}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'group',id:'${st.id}',label:'👤 ${esc(full)}',color:'#4f46e5'})"` : ''} class="bg-white p-2 rounded-xl border border-amber-200 flex flex-wrap items-center justify-between gap-1 ${isLocked ? '' : 'cursor-grab'}"><div class="flex items-center gap-1.5 min-w-0">${!isLocked ? `<span class="text-slate-400 font-black text-xs">⋮⋮</span>` : ''}<span class="font-bold text-xs truncate">${esc(full)}</span></div>${!isLocked ? `<div class="flex flex-wrap gap-1">${gcfg.groups.map(g => `<button onclick="assignStudentToGroup('${st.id}','${g.id}')" class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold border" style="background:${g.color};color:${g.text};border-color:${g.border || g.color}">+ ${esc(g.name)}</button>`).join('')}</div>` : ''}</div>`;
             }).join('')}</div>` : `<div class="text-[11px] text-amber-800/70 italic">Tous les élèves sont répartis dans un groupe.</div>`}
-          </div>
+          </div>` : ''}
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             ${gcfg.groups.map(grp => {
               const members = cls.students.filter(s => gcfg.assignments[s.id] === grp.id), grpRefs = members.filter(m => gcfg.referees?.[m.id]);
               return `
-                <div data-drop-zone="group" data-drop-val="${grp.id}" ondragover="dnd.over(event)" ondragleave="dnd.leave(event)" ondrop="dnd.drop(event,'group','${grp.id}')" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
-                  <div class="px-3 py-2 flex items-center justify-between gap-1.5" style="background:${grp.color};color:${grp.text}">
-                    <input type="text" value="${esc(grp.name)}" onchange="if(this.value.trim()){getActiveGroupConfig(getActiveClass()).groups.find(x=>x.id==='${grp.id}').name=this.value.trim();saveState()}" class="font-black text-xs sm:text-sm bg-transparent border-b border-white/30 outline-none flex-1 min-w-0" style="color:${grp.text}" />
-                    ${evalCols.length && members.length ? `<button onclick="openRubricModalForGroup('${evalCols[0].id}','${grp.id}')" class="px-2 py-0.5 rounded-lg bg-black/25 text-[10px] font-black">🎯 Évaluer</button>` : ''}
-                    <span class="px-1.5 py-0.5 rounded-full bg-black/20 text-[10px] font-black">${members.length}${grpRefs.length ? ` · 📣${grpRefs.length}` : ''}</span>
-                    ${gcfg.groups.length > 1 ? `<button onclick="deleteGroupItem('${grp.id}')" class="px-1.5 py-0.5 rounded bg-black/20 text-xs font-bold">✕</button>` : ''}
+                <div ${!isLocked ? `data-drop-zone="group" data-drop-val="${grp.id}" ondragover="dnd.over(event)" ondragleave="dnd.leave(event)" ondrop="dnd.drop(event,'group','${grp.id}')"` : ''} class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                  <div class="px-3 py-2 flex items-center justify-between gap-1.5 border-b" style="background:${grp.color};color:${grp.text};border-color:${grp.border || 'rgba(0,0,0,0.08)'}">
+                    <input type="text" value="${esc(grp.name)}" ${isLocked ? 'disabled' : ''} onchange="if(this.value.trim()&&!getActiveGroupConfig(getActiveClass())?.locked){getActiveGroupConfig(getActiveClass()).groups.find(x=>x.id==='${grp.id}').name=this.value.trim();saveState()}" class="font-black text-xs sm:text-sm bg-transparent ${isLocked ? '' : 'border-b border-current/30'} outline-none flex-1 min-w-0" style="color:${grp.text}" />
+                    ${evalCols.length && members.length ? `<button onclick="openRubricModalForGroup('${evalCols[0].id}','${grp.id}')" class="px-2 py-0.5 rounded-lg bg-black/25 text-white text-[10px] font-black shrink-0">🎯 Évaluer</button>` : ''}
+                    <span class="px-1.5 py-0.5 rounded-full bg-black/20 text-[10px] font-black shrink-0">${members.length}${grpRefs.length ? ` · 📣${grpRefs.length}` : ''}</span>
+                    ${!isLocked && gcfg.groups.length > 1 ? `<button onclick="deleteGroupItem('${grp.id}')" class="px-1.5 py-0.5 rounded bg-black/20 text-xs font-bold shrink-0">✕</button>` : ''}
                   </div>
+                  ${!isLocked ? `<div class="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1">${APP_CONFIG.jerseyColors.map(jc => `<button type="button" onclick="updateGroupColor('${grp.id}','${jc.hex}','${jc.text}','${jc.border || jc.hex}')" title="${jc.name}" class="w-4 h-4 rounded-full border transition ${grp.color === jc.hex ? 'ring-2 ring-slate-900 scale-110' : 'border-slate-300 opacity-85 hover:opacity-100'}" style="background:${jc.hex}"></button>`).join('')}</div>` : ''}
                   <div class="p-2 space-y-1 flex-1 min-h-[76px]">
-                    ${members.length === 0 ? `<div class="text-xs text-slate-400 text-center py-4 border border-dashed border-slate-200 rounded-xl">Déposer un élève ici</div>` : members.map(m => {
+                    ${members.length === 0 ? `<div class="text-xs text-slate-400 text-center py-4 border border-dashed border-slate-200 rounded-xl">${isLocked ? 'Groupe vide' : 'Déposer un élève ici'}</div>` : members.map(m => {
                       const isRef = Boolean(gcfg.referees?.[m.id]), full = `${m.lastName} ${m.firstName}`.trim();
-                      return `<div draggable="true" ondragstart="dnd.dragStart(event,{kind:'group',id:'${m.id}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'group',id:'${m.id}',label:'👤 ${esc(full)}',color:'#4f46e5'})" class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs cursor-grab ${isRef ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-100'}"><div class="flex items-center gap-1.5 min-w-0 flex-1"><span class="text-slate-400 font-black text-xs shrink-0">⋮⋮</span><span class="font-bold truncate">${esc(full)}</span>${isRef ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[9px]">📣 Arbitre</span>` : ''}</div><div class="flex items-center gap-1 shrink-0"><button type="button" onclick="toggleGroupReferee('${m.id}')" class="px-1.5 py-0.5 rounded-md border text-[11px] font-black ${isRef ? 'bg-amber-400 border-amber-500 text-slate-950' : 'bg-white border-slate-200 text-slate-500'}">📣</button><select onchange="assignStudentToGroup('${m.id}',this.value)" class="bg-white border border-slate-200 rounded px-1 py-0.5 text-[10px] font-bold"><option value="">Retirer</option>${gcfg.groups.map(tg => `<option value="${tg.id}" ${tg.id === grp.id ? 'selected' : ''}>${esc(tg.name)}</option>`).join('')}</select></div></div>`;
+                      return `<div ${!isLocked ? `draggable="true" ondragstart="dnd.dragStart(event,{kind:'group',id:'${m.id}'})" ondragend="dnd.clear()" ontouchstart="dnd.touchStart(event,{kind:'group',id:'${m.id}',label:'👤 ${esc(full)}',color:'#4f46e5'})"` : ''} class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs ${isLocked ? '' : 'cursor-grab'} ${isRef ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-100'}"><div class="flex items-center gap-1.5 min-w-0 flex-1">${!isLocked ? `<span class="text-slate-400 font-black text-xs shrink-0">⋮⋮</span>` : ''}<span class="font-bold truncate">${esc(full)}</span>${isRef ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[9px]">📣 Arbitre</span>` : ''}</div>${!isLocked ? `<div class="flex items-center gap-1 shrink-0"><button type="button" onclick="toggleGroupReferee('${m.id}')" class="px-1.5 py-0.5 rounded-md border text-[11px] font-black ${isRef ? 'bg-amber-400 border-amber-500 text-slate-950' : 'bg-white border-slate-200 text-slate-500'}">📣</button><select onchange="assignStudentToGroup('${m.id}',this.value)" class="bg-white border border-slate-200 rounded px-1 py-0.5 text-[10px] font-bold"><option value="">Retirer</option>${gcfg.groups.map(tg => `<option value="${tg.id}" ${tg.id === grp.id ? 'selected' : ''}>${esc(tg.name)}</option>`).join('')}</select></div>` : ''}</div>`;
                     }).join('')}
                   </div>
                 </div>`;
@@ -1359,6 +1377,493 @@ function renderSync() {
     }
 
     // =========================================================================
+    // 6B. APPLICATION RESSOURCES (STOCKAGE MÉDIA INDEXEDDB & ARBORESCENCE)
+    // =========================================================================
+    const resourceMediaDB = {
+      dbPromise: null,
+      open() {
+        if (this.dbPromise) return this.dbPromise;
+        this.dbPromise = new Promise((resolve, reject) => {
+          try {
+            const req = indexedDB.open('eps_suite_pro_media_v1', 1);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+            };
+            req.onsuccess = (e) => resolve(e.target.result);
+            req.onerror = (e) => reject(e.target.error);
+          } catch (err) { reject(err); }
+        });
+        return this.dbPromise;
+      },
+      async put(id, blob) {
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('files', 'readwrite');
+          tx.objectStore('files').put({ id, blob });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = (e) => reject(e.target.error);
+        });
+      },
+      async get(id) {
+        const db = await this.open();
+        return new Promise((resolve) => {
+          const tx = db.transaction('files', 'readonly');
+          const req = tx.objectStore('files').get(id);
+          req.onsuccess = () => resolve(req.result?.blob || null);
+          req.onerror = () => resolve(null);
+        });
+      },
+      async del(id) {
+        try {
+          const db = await this.open();
+          const tx = db.transaction('files', 'readwrite');
+          tx.objectStore('files').delete(id);
+        } catch (e) {}
+      }
+    };
+
+    function formatFileBytes(bytes) {
+      const b = Number(bytes) || 0;
+      if (b <= 0) return '';
+      if (b < 1024) return b + ' o';
+      if (b < 1048576) return Math.round(b / 1024) + ' Ko';
+      return (b / 1048576).toFixed(1) + ' Mo';
+    }
+
+    function getResourceKindMeta(kind) {
+      const map = {
+        audio: { icon: '🎵', label: 'Audio', badge: 'bg-sky-100 text-sky-900 border-sky-300' },
+        video: { icon: '🎬', label: 'Vidéo', badge: 'bg-rose-100 text-rose-900 border-rose-300' },
+        image: { icon: '🖼️', label: 'Image', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
+        text: { icon: '📝', label: 'Texte / Fiche', badge: 'bg-amber-100 text-amber-950 border-amber-300' }
+      };
+      return map[kind] || map.text;
+    }
+
+    function isResourceFolderDescendant(folderId, ancId) {
+      let cur = folderId;
+      while (cur) {
+        if (cur === ancId) return true;
+        cur = state.resourceFolders.find(f => f.id === cur)?.parentId || null;
+      }
+      return false;
+    }
+
+    function buildResourceTreeHTML(parentId = null, depth = 0) {
+      const children = state.resourceFolders.filter(f => (f.parentId || null) === parentId);
+      if (!children.length) return '';
+      return children.map(f => {
+        const active = ui.resFolderNav === f.id;
+        const count = state.resources.filter(r => (r.folderId || null) === f.id).length;
+        return `
+          <div class="space-y-1">
+            <div style="padding-left:${depth * 14 + 8}px" class="pr-2 py-1.5 rounded-xl flex items-center justify-between gap-1 text-xs transition ${active ? 'bg-fuchsia-700 text-white font-black shadow-sm' : 'hover:bg-slate-100 text-slate-700 font-bold'}">
+              <button type="button" onclick="ui.resFolderNav='${f.id}';render()" class="flex items-center gap-1.5 min-w-0 flex-1 text-left">
+                <span class="shrink-0">${depth > 0 ? '↳ 📂' : '📂'}</span>
+                <span class="truncate">${esc(f.name)}</span>
+                <span class="text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'} shrink-0">${count}</span>
+              </button>
+              <div class="flex items-center gap-0.5 shrink-0">
+                <button type="button" onclick="renameResourceFolder('${f.id}')" title="Renommer" class="w-6 h-6 rounded-lg ${active ? 'hover:bg-white/20' : 'hover:bg-slate-200'} text-[11px]">✎</button>
+                <button type="button" onclick="ui.resMoveTarget={kind:'folder',id:'${f.id}'};render()" title="Déplacer le dossier" class="w-6 h-6 rounded-lg ${active ? 'hover:bg-white/20' : 'hover:bg-slate-200'} text-[11px]">📁</button>
+                <button type="button" onclick="deleteResourceFolder('${f.id}')" title="Supprimer le dossier" class="w-6 h-6 rounded-lg ${active ? 'hover:bg-white/20 text-rose-200' : 'hover:bg-red-100 text-red-600'} text-[11px] font-black">✕</button>
+              </div>
+            </div>
+            ${buildResourceTreeHTML(f.id, depth + 1)}
+          </div>`;
+      }).join('');
+    }
+
+    function renderRessources() {
+      const curFld = ui.resFolderNav;
+      const breadcrumb = [];
+      let walk = curFld;
+      while (walk) {
+        const f = state.resourceFolders.find(x => x.id === walk);
+        if (f) { breadcrumb.unshift(f); walk = f.parentId; } else break;
+      }
+
+      const subFolders = state.resourceFolders.filter(f => (f.parentId || null) === (curFld || null));
+      const q = (ui.resSearch || '').trim().toLowerCase();
+      const itemsHere = state.resources.filter(r => {
+        const inFolder = q ? true : ((r.folderId || null) === (curFld || null));
+        const matchKind = ui.resFilterKind === 'all' || r.kind === ui.resFilterKind;
+        const matchText = !q || r.title.toLowerCase().includes(q) || (r.content || '').toLowerCase().includes(q);
+        return inFolder && matchKind && matchText;
+      });
+
+      const rootCount = state.resources.filter(r => !r.folderId).length;
+
+      return `
+        <main class="p-3 max-w-6xl mx-auto space-y-3">
+          <div class="bg-white rounded-2xl p-3 shadow-sm border flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap text-xs font-bold">
+              <button onclick="ui.resFolderNav=null;render()" class="px-2.5 py-1.5 rounded-xl shrink-0 ${!curFld ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">🗂️ Racine</button>
+              ${breadcrumb.map(b => `<span class="text-slate-400">›</span><button onclick="ui.resFolderNav='${b.id}';render()" class="px-2.5 py-1.5 rounded-xl text-left break-words ${curFld === b.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">📂 ${esc(b.name)}</button>`).join('')}
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button onclick="createResourceFolder()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border font-extrabold text-xs">+ Dossier</button>
+              <button onclick="openCreateTextResource()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs">+ Fiche texte</button>
+              <label class="px-3.5 py-2 rounded-xl bg-fuchsia-700 hover:bg-fuchsia-800 text-white font-black text-xs cursor-pointer shadow-sm">
+                📥 Importer (Audio / Vidéo / Image / Texte)
+                <input type="file" multiple accept="audio/*,video/*,image/*,.txt,.md,.csv,.json,.pdf" onchange="handleResourceFileUpload(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+            <aside class="lg:col-span-4 bg-white rounded-2xl p-3 shadow-sm border space-y-2">
+              <div class="flex items-center justify-between border-b pb-2">
+                <span class="text-[11px] font-black uppercase tracking-wider text-slate-500">🌳 Arborescence</span>
+                <button onclick="createResourceFolder()" class="px-2 py-1 rounded-lg bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200 text-[11px] font-extrabold">+ Nouveau</button>
+              </div>
+              <div class="space-y-1 max-h-[55vh] overflow-y-auto">
+                <button type="button" onclick="ui.resFolderNav=null;render()" class="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-xs ${!curFld ? 'bg-slate-900 text-white font-black' : 'hover:bg-slate-100 text-slate-700 font-bold'}">
+                  <span>🗂️ Racine (Tous les dossiers)</span>
+                  <span class="text-[10px] px-1.5 rounded-full ${!curFld ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'}">${rootCount}</span>
+                </button>
+                ${buildResourceTreeHTML(null, 0)}
+              </div>
+            </aside>
+
+            <section class="lg:col-span-8 space-y-3">
+              <div class="bg-white rounded-2xl p-2.5 shadow-sm border flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1">
+                  ${[['all', 'Tout'], ['audio', '🎵 Audio'], ['video', '🎬 Vidéo'], ['image', '🖼️ Images'], ['text', '📝 Texte']].map(([k, l]) => `<button onclick="ui.resFilterKind='${k}';render()" class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${ui.resFilterKind === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}">${l}</button>`).join('')}
+                </div>
+                <input type="text" value="${esc(ui.resSearch)}" oninput="ui.resSearch=this.value;render()" placeholder="🔍 Rechercher une ressource..." class="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border bg-slate-50 text-xs font-bold" />
+              </div>
+
+              ${!q && subFolders.length ? `
+                <div class="space-y-1.5">
+                  <div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Sous-dossiers (${subFolders.length})</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${subFolders.map((sf, idx) => {
+                      const cnt = state.resources.filter(r => r.folderId === sf.id).length;
+                      return `
+                        <div class="bg-white p-3 rounded-2xl border shadow-sm flex items-center justify-between gap-2">
+                          <button onclick="ui.resFolderNav='${sf.id}';render()" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+                            <span class="text-2xl shrink-0">📂</span>
+                            <div class="min-w-0">
+                              <div class="font-extrabold text-sm truncate">${esc(sf.name)}</div>
+                              <div class="text-[11px] text-slate-500">${cnt} ressource(s)</div>
+                            </div>
+                          </button>
+                          <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="moveScopedItem(state.resourceFolders,f=>(f.parentId||null)===(ui.resFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button>
+                            <button onclick="moveScopedItem(state.resourceFolders,f=>(f.parentId||null)===(ui.resFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button>
+                            <button onclick="renameResourceFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold">✎</button>
+                            <button onclick="ui.resMoveTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button>
+                            <button onclick="deleteResourceFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button>
+                          </div>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                </div>` : ''}
+
+              ${itemsHere.length === 0 && (q || !subFolders.length) ? `
+                <div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-3">
+                  <div class="text-4xl">🗂️</div>
+                  <h3 class="font-black text-base">Aucune ressource ici</h3>
+                  <p class="text-xs text-slate-500">Importe des fichiers <strong>son</strong> (musique, chrono sonore), <strong>vidéo</strong> (démonstration), <strong>image</strong> (schéma) ou crée une <strong>fiche texte</strong>.</p>
+                </div>` : `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  ${itemsHere.map(res => {
+                    const meta = getResourceKindMeta(res.kind);
+                    const fldName = res.folderId ? (state.resourceFolders.find(f => f.id === res.folderId)?.name || 'Dossier') : 'Racine';
+                    return `
+                      <div class="bg-white rounded-2xl p-3.5 shadow-sm border flex flex-col justify-between gap-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                            <span class="text-2xl p-2 rounded-xl bg-slate-100 shrink-0">${meta.icon}</span>
+                            <div class="min-w-0 flex-1">
+                              <div class="font-black text-sm break-words leading-snug">${esc(res.title)}</div>
+                              <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold">
+                                <span class="px-2 py-0.5 rounded-full border ${meta.badge}">${meta.label}</span>
+                                ${res.size ? `<span class="text-slate-500">${formatFileBytes(res.size)}</span>` : ''}
+                                ${q ? `<span class="text-fuchsia-700">📂 ${esc(fldName)}</span>` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="renameResourceItem('${res.id}')" title="Renommer" class="w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold">✎</button>
+                            <button onclick="ui.resMoveTarget={kind:'resource',id:'${res.id}'};render()" title="Déplacer vers un dossier" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button>
+                            <button onclick="deleteResourceItem('${res.id}')" title="Supprimer" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button>
+                          </div>
+                        </div>
+                        ${res.kind === 'text' && res.content ? `<p class="text-xs text-slate-600 bg-slate-50 p-2 rounded-xl border line-clamp-2 whitespace-pre-line">${esc(res.content)}</p>` : ''}
+                        <div class="flex gap-1.5 pt-0.5">
+                          <button onclick="openResourceItem('${res.id}')" class="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-fuchsia-800 text-white font-extrabold text-xs">${res.kind === 'audio' ? '▶ Écouter' : res.kind === 'video' ? '▶ Regarder' : res.kind === 'image' ? '👁️ Afficher' : '📖 Ouvrir / Éditer'}</button>
+                          <button onclick="downloadResourceItem('${res.id}')" title="Télécharger" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs">⬇️</button>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>`}
+            </section>
+          </div>
+          ${renderMoveResourceModal()}
+          ${renderResourceTextModal()}
+          ${renderResourcePreviewModal()}
+        </main>`;
+    }
+
+    function createResourceFolder() {
+      const n = prompt('Nom du nouveau dossier :');
+      if (!n?.trim()) return;
+      state.resourceFolders.push({ id: 'rf_' + uid(), name: n.trim(), parentId: ui.resFolderNav || null });
+      saveState(); render();
+    }
+
+    function renameResourceFolder(fId) {
+      const f = state.resourceFolders.find(x => x.id === fId);
+      if (!f) return;
+      const n = prompt('Nouveau nom du dossier :', f.name);
+      if (n?.trim()) { f.name = n.trim(); saveState(); render(); }
+    }
+
+    function deleteResourceFolder(fId) {
+      const f = state.resourceFolders.find(x => x.id === fId);
+      if (!f) return;
+      if (!confirm(`Supprimer le dossier "${f.name}" ? (Ses sous-dossiers et fichiers seront remontés au niveau supérieur)`)) return;
+      const targetParent = f.parentId || null;
+      state.resourceFolders.forEach(cf => { if (cf.parentId === fId) cf.parentId = targetParent; });
+      state.resources.forEach(r => { if (r.folderId === fId) r.folderId = targetParent; });
+      state.resourceFolders = state.resourceFolders.filter(x => x.id !== fId);
+      if (ui.resFolderNav === fId) ui.resFolderNav = targetParent;
+      saveState(); render();
+    }
+
+    function renderMoveResourceModal() {
+      if (!ui.resMoveTarget) return '';
+      const { kind, id } = ui.resMoveTarget;
+      const item = kind === 'resource' ? state.resources.find(r => r.id === id) : state.resourceFolders.find(f => f.id === id);
+      if (!item) return '';
+      const curParent = kind === 'resource' ? (item.folderId || null) : (item.parentId || null);
+      const getPath = (f) => {
+        const parts = [f.name];
+        let p = f.parentId;
+        while (p) {
+          const pf = state.resourceFolders.find(x => x.id === p);
+          if (!pf) break;
+          parts.unshift(pf.name);
+          p = pf.parentId;
+        }
+        return parts.join(' › ');
+      };
+      const validFolders = state.resourceFolders.filter(f => !(kind === 'folder' && (f.id === id || isResourceFolderDescendant(f.id, id))));
+      return renderModalShell({
+        title: '📁 Déplacer vers un dossier',
+        subtitle: esc(kind === 'resource' ? item.title : item.name),
+        onClose: 'ui.resMoveTarget=null;render()',
+        maxWidth: 'max-w-md',
+        flexCol: true,
+        bodyHTML: `
+          <div class="flex-1 overflow-y-auto space-y-1.5 text-xs">
+            <button onclick="confirmMoveResourceItem(null)" class="w-full p-3 rounded-xl border text-left font-extrabold flex items-center justify-between ${curParent === null ? 'bg-fuchsia-50 border-fuchsia-400 text-fuchsia-950' : 'bg-slate-50'}">
+              <span>🗂️ Racine</span>
+              ${curParent === null ? '<span class="text-[10px]">Actuel</span>' : ''}
+            </button>
+            ${validFolders.map(f => `
+              <button onclick="confirmMoveResourceItem('${f.id}')" class="w-full p-3 rounded-xl border text-left font-bold flex items-center justify-between gap-2 ${curParent === f.id ? 'bg-fuchsia-50 border-fuchsia-400 text-fuchsia-950' : 'bg-white'}">
+                <span class="break-words">📂 ${esc(getPath(f))}</span>
+                ${curParent === f.id ? '<span class="text-[10px] shrink-0">Actuel</span>' : ''}
+              </button>`).join('')}
+          </div>`
+      });
+    }
+
+    function confirmMoveResourceItem(targetFolderId) {
+      if (!ui.resMoveTarget) return;
+      const { kind, id } = ui.resMoveTarget;
+      if (kind === 'resource') {
+        const res = state.resources.find(r => r.id === id);
+        if (res) res.folderId = targetFolderId || null;
+      } else {
+        const f = state.resourceFolders.find(x => x.id === id);
+        if (f && f.id !== targetFolderId && !isResourceFolderDescendant(targetFolderId, f.id)) {
+          f.parentId = targetFolderId || null;
+        }
+      }
+      ui.resMoveTarget = null;
+      saveState(); render();
+    }
+
+    async function handleResourceFileUpload(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      for (const file of files) {
+        const id = 'res_' + uid();
+        const mime = (file.type || '').toLowerCase();
+        const lowerName = file.name.toLowerCase();
+        let kind = 'text';
+        if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/.test(lowerName)) kind = 'audio';
+        else if (mime.startsWith('video/') || /\.(mp4|webm|mov|avi|mkv)$/.test(lowerName)) kind = 'video';
+        else if (mime.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|svg)$/.test(lowerName)) kind = 'image';
+
+        let textContent = '';
+        if (kind === 'text' && (mime.startsWith('text/') || /\.(txt|md|csv|json)$/.test(lowerName)) && file.size < 250000) {
+          try { textContent = await file.text(); } catch (err) {}
+        }
+
+        try {
+          await resourceMediaDB.put(id, file);
+        } catch (err) {
+          alert(`Impossible de stocker "${file.name}" dans le navigateur.`);
+          continue;
+        }
+
+        state.resources.unshift({
+          id,
+          folderId: ui.resFolderNav || null,
+          title: file.name,
+          kind,
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size || 0,
+          content: textContent,
+          createdAt: Date.now()
+        });
+      }
+      e.target.value = '';
+      saveState(); render();
+    }
+
+    function openCreateTextResource() {
+      ui.resTextModal = { id: null, title: '', content: '' };
+      render();
+    }
+
+    function saveTextResourceModal() {
+      const title = ($('res-text-title')?.value || '').trim();
+      const content = $('res-text-content')?.value || '';
+      if (!title) return alert('Indique un titre pour ta fiche texte.');
+      if (ui.resTextModal?.id) {
+        const res = state.resources.find(r => r.id === ui.resTextModal.id);
+        if (res) {
+          res.title = title;
+          res.content = content;
+          res.size = new Blob([content]).size;
+        }
+      } else {
+        state.resources.unshift({
+          id: 'res_' + uid(),
+          folderId: ui.resFolderNav || null,
+          title,
+          kind: 'text',
+          mimeType: 'text/plain',
+          size: new Blob([content]).size,
+          content,
+          createdAt: Date.now()
+        });
+      }
+      ui.resTextModal = null;
+      saveState(); render();
+    }
+
+    function renderResourceTextModal() {
+      if (!ui.resTextModal) return '';
+      const isEdit = Boolean(ui.resTextModal.id);
+      return renderModalShell({
+        title: isEdit ? '📝 Modifier la fiche texte' : '📝 Nouvelle fiche texte',
+        onClose: 'ui.resTextModal=null;render()',
+        maxWidth: 'max-w-xl',
+        bodyHTML: `
+          <div class="space-y-2.5 text-xs">
+            <input type="text" id="res-text-title" value="${esc(ui.resTextModal.title)}" placeholder="Titre (ex: Consignes ateliers Acrosport, Règles 3v3...)" class="w-full p-2.5 rounded-xl border bg-slate-50 font-extrabold text-sm" />
+            <textarea id="res-text-content" rows="9" placeholder="Écris ou colle ton contenu texte ici..." class="w-full p-3 rounded-xl border bg-slate-50 text-xs leading-relaxed">${esc(ui.resTextModal.content)}</textarea>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="ui.resTextModal=null;render()" class="px-4 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">Annuler</button>
+            <button onclick="saveTextResourceModal()" class="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow">Enregistrer la fiche</button>
+          </div>`
+      });
+    }
+
+    async function openResourceItem(id) {
+      const res = state.resources.find(r => r.id === id);
+      if (!res) return;
+      if (res.kind === 'text' && res.content !== undefined && !res.mimeType?.includes('pdf')) {
+        ui.resTextModal = { id: res.id, title: res.title, content: res.content || '' };
+        render();
+        return;
+      }
+      const blob = await resourceMediaDB.get(res.id);
+      if (!blob) {
+        alert("Ce fichier média est enregistré uniquement sur l'appareil depuis lequel il a été importé.");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      ui.resPreviewItem = { ...res, url };
+      render();
+    }
+
+    function closeResourcePreview() {
+      if (ui.resPreviewItem?.url) {
+        try { URL.revokeObjectURL(ui.resPreviewItem.url); } catch (e) {}
+      }
+      ui.resPreviewItem = null;
+      render();
+    }
+
+    function renderResourcePreviewModal() {
+      if (!ui.resPreviewItem) return '';
+      const it = ui.resPreviewItem;
+      let mediaHTML = '';
+      if (it.kind === 'audio') {
+        mediaHTML = `<div class="p-4 rounded-2xl bg-slate-900 text-white space-y-3 text-center"><div class="text-4xl">🎵</div><audio controls autoplay src="${it.url}" class="w-full"></audio></div>`;
+      } else if (it.kind === 'video') {
+        mediaHTML = `<video controls playsinline autoplay src="${it.url}" class="w-full max-h-[65vh] rounded-2xl bg-black"></video>`;
+      } else if (it.kind === 'image') {
+        mediaHTML = `<div class="flex justify-center bg-slate-100 rounded-2xl p-2"><img src="${it.url}" alt="${esc(it.title)}" class="max-h-[68vh] w-auto rounded-xl object-contain" /></div>`;
+      } else {
+        mediaHTML = `<iframe src="${it.url}" class="w-full h-[65vh] rounded-2xl border"></iframe>`;
+      }
+      return renderModalShell({
+        title: esc(it.title),
+        subtitle: formatFileBytes(it.size),
+        onClose: 'closeResourcePreview()',
+        maxWidth: 'max-w-3xl',
+        bodyHTML: `
+          ${mediaHTML}
+          <div class="flex justify-end gap-2">
+            <button onclick="downloadResourceItem('${it.id}')" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-800 font-extrabold text-xs">⬇️ Télécharger</button>
+            <button onclick="closeResourcePreview()" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs">Fermer</button>
+          </div>`
+      });
+    }
+
+    async function downloadResourceItem(id) {
+      const res = state.resources.find(r => r.id === id);
+      if (!res) return;
+      let blob = await resourceMediaDB.get(res.id);
+      if (!blob && res.kind === 'text') {
+        blob = new Blob([res.content || ''], { type: 'text/plain;charset=utf-8' });
+      }
+      if (!blob) return alert('Fichier introuvable sur cet appareil.');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.title;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function renameResourceItem(id) {
+      const res = state.resources.find(r => r.id === id);
+      if (!res) return;
+      const n = prompt('Nouveau nom de la ressource :', res.title);
+      if (n?.trim()) { res.title = n.trim(); saveState(); render(); }
+    }
+
+    async function deleteResourceItem(id) {
+      const res = state.resources.find(r => r.id === id);
+      if (!res || !confirm(`Supprimer définitivement "${res.title}" ?`)) return;
+      state.resources = state.resources.filter(r => r.id !== id);
+      await resourceMediaDB.del(id);
+      saveState(); render();
+    }
+
+    // =========================================================================
     // 7. LOGIQUE MÉTIER & ACTIONS UTILISATEUR
     // =========================================================================
     function navTo(v) { ui.view = v; ui.homeReorderMode = false; render(true); }
@@ -1584,22 +2089,69 @@ function renderSync() {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = `${c.name}_${f.name}.csv`; a.click();
     }
 
-    // Groupes & Dispenses
+// Groupes & Dispenses
+    function toggleGroupConfigLock() {
+      const cfg = getActiveGroupConfig(getActiveClass());
+      if (!cfg) return;
+      cfg.locked = !cfg.locked;
+      saveState(); render();
+    }
+    function updateGroupColor(gId, hex, text, border) {
+      const cfg = getActiveGroupConfig(getActiveClass());
+      if (!cfg || cfg.locked) return;
+      const grp = cfg.groups.find(g => g.id === gId);
+      if (!grp) return;
+      grp.color = hex;
+      grp.text = text;
+      grp.border = border || hex;
+      saveState(); render();
+    }
     function createGroupConfig() {
       const c = getActiveClass(), n = prompt('Nom de la configuration (ex: Trinômes, Terrains) :'); if (!c || !n?.trim()) return;
       const cnt = Math.min(8, Math.max(2, Number(prompt('Nombre de groupes (2 à 8) ?', '4')) || 4));
-      const cfg = { id: 'gcfg_' + uid(), name: n.trim(), groups: Array.from({ length: cnt }, (_, i) => ({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text })), assignments: {}, referees: {} };
+      const cfg = { id: 'gcfg_' + uid(), name: n.trim(), locked: false, groups: Array.from({ length: cnt }, (_, i) => ({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text })), assignments: {}, referees: {} };
       c.groupConfigs.push(cfg); c.activeGroupConfigId = cfg.id; saveState(); render();
     }
-    function deleteGroupConfig(id) { const c = getActiveClass(); if (c && c.groupConfigs.length > 1 && confirm('Supprimer cette configuration ?')) { c.groupConfigs = c.groupConfigs.filter(x => x.id !== id); c.activeGroupConfigId = c.groupConfigs[0].id; saveState(); render(); } }
-    function addGroupToConfig() { const cfg = getActiveGroupConfig(getActiveClass()); if (cfg) { const i = cfg.groups.length; cfg.groups.push({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text }); saveState(); render(); } }
+    function deleteGroupConfig(id) {
+      const c = getActiveClass(), target = c?.groupConfigs.find(x => x.id === id);
+      if (!c || !target || target.locked) return;
+      if (c.groupConfigs.length > 1 && confirm('Supprimer cette configuration ?')) { c.groupConfigs = c.groupConfigs.filter(x => x.id !== id); c.activeGroupConfigId = c.groupConfigs[0].id; saveState(); render(); }
+    }
+    function addGroupToConfig() {
+      const cfg = getActiveGroupConfig(getActiveClass());
+      if (!cfg || cfg.locked) return;
+      const i = cfg.groups.length;
+      cfg.groups.push({ id: 'grp_' + uid(), name: 'Groupe ' + (i + 1), color: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].hex, text: APP_CONFIG.jerseyColors[i % APP_CONFIG.jerseyColors.length].text });
+      saveState(); render();
+    }
     function deleteGroupItem(gId) {
       const cfg = getActiveGroupConfig(getActiveClass());
-      if (cfg && cfg.groups.length > 1) {
+      if (!cfg || cfg.locked) return;
+      if (cfg.groups.length > 1) {
         cfg.groups = cfg.groups.filter(g => g.id !== gId);
         Object.keys(cfg.assignments).forEach(s => { if (cfg.assignments[s] === gId) { delete cfg.assignments[s]; delete cfg.referees?.[s]; } });
         saveState(); render();
       }
+    }
+    function assignStudentToGroup(sId, gId) {
+      const cfg = getActiveGroupConfig(getActiveClass());
+      if (!cfg || cfg.locked) return;
+      if (!gId) { delete cfg.assignments[sId]; delete cfg.referees?.[sId]; } else cfg.assignments[sId] = gId;
+      saveState(); render();
+    }
+    function toggleGroupReferee(sId) {
+      const cfg = getActiveGroupConfig(getActiveClass());
+      if (!cfg || cfg.locked || !cfg?.assignments?.[sId]) return;
+      cfg.referees = cfg.referees || {}; cfg.referees[sId] ? delete cfg.referees[sId] : (cfg.referees[sId] = true); saveState(); render();
+    }
+    function autoDistributeGroups(mode) {
+      const c = getActiveClass(), cfg = getActiveGroupConfig(c), f = getActiveFolder(c);
+      if (!c || !cfg?.groups.length || cfg.locked) return;
+      let list = [...c.students];
+      mode === 'random' ? list.sort(() => Math.random() - 0.5) : list.sort((a, b) => (parseFloat(computeStudentFolderAverage(f, b.id)) || 10) - (parseFloat(computeStudentFolderAverage(f, a.id)) || 10));
+      cfg.assignments = {}; cfg.referees = {};
+      list.forEach((st, idx) => { const cyc = Math.floor(idx / cfg.groups.length), pos = idx % cfg.groups.length; cfg.assignments[st.id] = cfg.groups[mode === 'balanced' && cyc % 2 ? cfg.groups.length - 1 - pos : pos].id; });
+      saveState(); render();
     }
     function assignStudentToGroup(sId, gId) {
       const cfg = getActiveGroupConfig(getActiveClass()); if (!cfg) return;
