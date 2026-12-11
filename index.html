@@ -1041,7 +1041,9 @@ if (ui.clsTab === 'groups' && gcfg) {
 
       const curFld = ui.evalFolderNav, breadcrumb = [];
       let w = curFld; while (w) { const f = state.evalFolders.find(x => x.id === w); if (f) { breadcrumb.unshift(f); w = f.parentId; } else break; }
-      const subFolders = state.evalFolders.filter(f => (f.parentId || null) === (curFld || null));
+      const subFolders = state.evalFolders
+        .filter(f => (f.parentId || null) === (curFld || null))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
       const evalsHere = state.evaluations.filter(e => (e.folderId || null) === (curFld || null));
 
       return `
@@ -1054,7 +1056,7 @@ if (ui.clsTab === 'groups' && gcfg) {
             ${curFld ? `<div class="flex items-center gap-1 shrink-0"><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${curFld}'),'Nouveau nom :')" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="deleteEvalFolder('${curFld}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div>` : ''}
           </div>
           <div class="grid grid-cols-2 gap-2"><button onclick="createEvalFolder()" class="py-2.5 px-3 rounded-xl bg-white border font-bold text-xs">+ Sous-dossier</button><button onclick="createEvaluation()" class="py-2.5 px-3 rounded-xl bg-amber-500 text-white font-bold text-xs">+ Nouvelle grille critériée</button></div>
-          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map((sf, idx) => `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><span class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</span></button><div class="flex items-center gap-1 shrink-0"><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button><button onclick="moveScopedItem(state.evalFolders,f=>(f.parentId||null)===(ui.evalFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${sf.id}'),'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`).join('')}</div></div>` : ''}
+          ${subFolders.length ? `<div class="space-y-1.5"><div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Dossiers (${subFolders.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">${subFolders.map(sf => `<div class="bg-white p-3 rounded-2xl border shadow-sm flex items-start justify-between gap-2"><button onclick="ui.evalFolderNav='${sf.id}';render()" class="flex items-start gap-2.5 min-w-0 flex-1 text-left"><span class="text-2xl shrink-0 leading-none mt-0.5">📂</span><span class="font-extrabold text-sm break-words leading-snug">${esc(sf.name)}</span></button><div class="flex items-center gap-1 shrink-0"><button onclick="renameItem(state.evalFolders.find(x=>x.id==='${sf.id}'),'Nouveau nom :')" class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">✎</button><button onclick="ui.moveEvalTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button><button onclick="deleteEvalFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button></div></div>`).join('')}</div></div>` : ''}
           ${!subFolders.length && !evalsHere.length ? `<div class="bg-white rounded-2xl p-8 text-center shadow-sm border space-y-3"><div class="text-4xl">🎯</div><h3 class="font-black text-base">Aucune grille d'évaluation ici</h3><p class="text-xs text-slate-500">Crée des dossiers par activité ou niveau, puis construis tes grilles critériées N1–N4.</p></div>` : ''}
           <div class="space-y-1.5">
             ${evalsHere.length ? `<div class="text-[11px] font-extrabold uppercase text-slate-500 px-1">Grilles d'évaluation (${evalsHere.length})</div>` : ''}
@@ -1451,7 +1453,9 @@ function renderSync() {
     }
 
     function buildResourceTreeHTML(parentId = null, depth = 0) {
-      const children = state.resourceFolders.filter(f => (f.parentId || null) === parentId);
+      const children = state.resourceFolders
+        .filter(f => (f.parentId || null) === parentId)
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
       if (!children.length) return '';
       return children.map(f => {
         const active = ui.resFolderNav === f.id;
@@ -1484,7 +1488,9 @@ function renderSync() {
         if (f) { breadcrumb.unshift(f); walk = f.parentId; } else break;
       }
 
-      const subFolders = state.resourceFolders.filter(f => (f.parentId || null) === (curFld || null));
+      const subFolders = state.resourceFolders
+        .filter(f => (f.parentId || null) === (curFld || null))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
       const q = (ui.resSearch || '').trim().toLowerCase();
       const itemsHere = state.resources.filter(r => {
         const inFolder = q ? true : ((r.folderId || null) === (curFld || null));
@@ -1551,8 +1557,6 @@ function renderSync() {
                             </div>
                           </button>
                           <div class="flex items-center gap-1 shrink-0">
-                            <button onclick="moveScopedItem(state.resourceFolders,f=>(f.parentId||null)===(ui.resFolderNav||null),'${sf.id}',-1)" ${idx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↑</button>
-                            <button onclick="moveScopedItem(state.resourceFolders,f=>(f.parentId||null)===(ui.resFolderNav||null),'${sf.id}',1)" ${idx === subFolders.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-100 disabled:opacity-30 text-xs font-black">↓</button>
                             <button onclick="renameResourceFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-slate-100 text-xs font-bold">✎</button>
                             <button onclick="ui.resMoveTarget={kind:'folder',id:'${sf.id}'};render()" class="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">📁</button>
                             <button onclick="deleteResourceFolder('${sf.id}')" class="w-7 h-7 rounded-lg bg-red-50 text-red-600 text-xs font-bold">✕</button>
@@ -1651,7 +1655,9 @@ function renderSync() {
         }
         return parts.join(' › ');
       };
-      const validFolders = state.resourceFolders.filter(f => !(kind === 'folder' && (f.id === id || isResourceFolderDescendant(f.id, id))));
+      const validFolders = state.resourceFolders
+        .filter(f => !(kind === 'folder' && (f.id === id || isResourceFolderDescendant(f.id, id))))
+        .sort((a, b) => getPath(a).localeCompare(getPath(b), 'fr', { sensitivity: 'base' }));
       return renderModalShell({
         title: '📁 Déplacer vers un dossier',
         subtitle: esc(kind === 'resource' ? item.title : item.name),
@@ -2229,7 +2235,9 @@ function renderSync() {
       if (!item) return '';
       const curParent = kind === 'eval' ? (item.folderId || null) : (item.parentId || null);
       const getPath = (f) => { const parts = [f.name]; let p = f.parentId; while (p) { const pf = state.evalFolders.find(x => x.id === p); if (!pf) break; parts.unshift(pf.name); p = pf.parentId; } return parts.join(' › '); };
-      const validFolders = state.evalFolders.filter(f => !(kind === 'folder' && (f.id === id || isEvalFolderDescendant(f.id, id))));
+      const validFolders = state.evalFolders
+        .filter(f => !(kind === 'folder' && (f.id === id || isEvalFolderDescendant(f.id, id))))
+        .sort((a, b) => getPath(a).localeCompare(getPath(b), 'fr', { sensitivity: 'base' }));
       return renderModalShell({ title: '📁 Déplacer vers un dossier', subtitle: esc(kind === 'eval' ? item.title : item.name), onClose: 'ui.moveEvalTarget=null;render()', maxWidth: 'max-w-md', flexCol: true, bodyHTML: `<div class="flex-1 overflow-y-auto space-y-1.5 text-xs"><button onclick="confirmMoveEvalItem(null)" class="w-full p-3 rounded-xl border text-left font-extrabold flex items-center justify-between ${curParent === null ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-slate-50'}"><span>📁 Racine</span>${curParent === null ? '<span class="text-[10px]">Actuel</span>' : ''}</button>${validFolders.map(f => `<button onclick="confirmMoveEvalItem('${f.id}')" class="w-full p-3 rounded-xl border text-left font-bold flex items-center justify-between gap-2 ${curParent === f.id ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-white'}"><span class="break-words">📂 ${esc(getPath(f))}</span>${curParent === f.id ? '<span class="text-[10px] shrink-0">Actuel</span>' : ''}</button>`).join('')}</div>` });
     }
     function confirmMoveEvalItem(targetFolderId) {
