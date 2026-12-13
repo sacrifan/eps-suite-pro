@@ -3161,7 +3161,6 @@ function renderSync() {
       syncedBaselineAt: 0,
       retryTimer: null,
       slotIndex: 0,
-      soloTries: 0,
       hasOpenConnection() {
         return this.conns.some(c => c && c.open);
       },
@@ -3176,17 +3175,43 @@ function renderSync() {
           'eps-pro-slot-4-' + clean
         ];
       },
-      updateStatus() {
+      sendJson(conn, obj) {
+        if (!conn || !conn.open) return false;
+        try {
+          const raw = JSON.stringify(obj);
+          const CHUNK_SIZE = 12000;
+          if (raw.length <= CHUNK_SIZE) {
+            conn.send(raw);
+            return true;
+          }
+          const transferId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+          const total = Math.ceil(raw.length / CHUNK_SIZE);
+          for (let i = 0; i < total; i++) {
+            conn.send(JSON.stringify({
+              type: 'SYNC_CHUNK',
+              transferId,
+              index: i,
+              total,
+              part: raw.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+            }));
+          }
+          return true;
+        } catch (e) {
+          return false;
+        }
+      },
+      updateStatus(extra = '') {
         const count = this.getOpenCount();
         if (count > 0) {
           this.status = 'connected';
           this.statusText = `Connecté (${state.syncCode} · ${count} appareil${count > 1 ? 's' : ''})`;
         } else if (this.peer && !this.peer.destroyed) {
           this.status = 'connecting';
-          this.statusText = `En attente de l'autre appareil (${state.syncCode})...`;
+          const suffix = extra ? ` — ${extra}` : '';
+          this.statusText = `En attente de l'autre appareil (${state.syncCode} · Poste #${this.slotIndex + 1})${suffix}`;
         } else {
           this.status = 'offline';
-          this.statusText = 'Non connecté.';
+          this.statusText = extra || 'Non connecté.';
         }
       },
       scheduleRetry(clean, delay = 3500) {
@@ -3197,30 +3222,21 @@ function renderSync() {
             if (this.peer.disconnected) {
               try { this.peer.reconnect(); } catch (e) {}
             }
-            if (this.slotIndex > 0) {
-              this.soloTries++;
-              if (this.soloTries >= 3) {
-                this.soloTries = 0;
-                this.init(clean, 0);
-                return;
-              }
-              this.dialLowerSlots(clean);
-            }
+            this.dialOtherSlots(clean);
             this.scheduleRetry(clean, 3500);
           } else {
             this.init(clean, 0);
           }
         }, delay);
       },
-      dialLowerSlots(clean) {
-        if (!this.peer || this.peer.destroyed || this.peer.disconnected || this.slotIndex <= 0) return;
+      dialOtherSlots(clean) {
+        if (!this.peer || this.peer.destroyed || this.peer.disconnected) return;
         const slots = this.getSlotIds(clean);
-        for (let i = 0; i < this.slotIndex && i < slots.length; i++) {
-          const targetId = slots[i];
-          if (targetId === this.peer.id) continue;
-          if (this.conns.some(c => c && c.peer === targetId && (c.open || c._connecting))) continue;
+        slots.forEach((targetId, idx) => {
+          if (targetId === this.peer.id) return;
+          if (this.conns.some(c => c && c.peer === targetId && (c.open || c._connecting))) return;
           try {
-            const c = this.peer.connect(targetId, { serialization: 'json' });
+            const c = this.peer.connect(targetId, { reliable: true });
             if (c) {
               c._connecting = true;
               c._openTimer = setTimeout(() => {
@@ -3228,23 +3244,31 @@ function renderSync() {
                   c._connecting = false;
                   this.conns = this.conns.filter(x => x !== c);
                   try { c.close(); } catch (e) {}
+                  if (!this.hasOpenConnection()) {
+                    this.updateStatus(`Poste #${idx + 1} détecté mais bloqué par le réseau`);
+                    if (ui.view === 'sync') render();
+                  }
                 }
-              }, 7000);
+              }, 8000);
               this.bind(c);
             }
           } catch (e) {}
-        }
+        });
       },
       init(rawCode, slotIdx = 0) {
         const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
         if (!clean) return;
         state.syncCode = clean;
         saveState(false, false, false);
-        if (typeof Peer === 'undefined') return setTimeout(() => this.init(clean, slotIdx), 600);
+        if (typeof Peer === 'undefined') {
+          this.status = 'connecting';
+          this.statusText = 'Chargement du module réseau (vérifie Internet)...';
+          render();
+          return setTimeout(() => this.init(clean, slotIdx), 700);
+        }
 
         this.disconnect(false);
         this.slotIndex = slotIdx;
-        this.soloTries = 0;
         this.status = 'connecting';
         this.statusText = `Connexion au salon "${clean}"...`;
         render();
@@ -3253,11 +3277,27 @@ function renderSync() {
           debug: 0,
           pingInterval: 5000,
           config: {
-            iceCandidatePoolSize: 2,
+            iceCandidatePoolSize: 4,
             iceServers: [
               { urls: 'stun:stun.l.google.com:19302' },
               { urls: 'stun:stun1.l.google.com:19302' },
-              { urls: 'stun:stun.cloudflare.com:3478' }
+              { urls: 'stun:stun.cloudflare.com:3478' },
+              { urls: 'stun:stun.relay.metered.ca:80' },
+              {
+                urls: 'turn:a.relay.metered.ca:80',
+                username: 'e8dd65b92f6dde73e4d12138',
+                credential: '3B3C7N3k1x+1p+z5'
+              },
+              {
+                urls: 'turn:a.relay.metered.ca:443',
+                username: 'e8dd65b92f6dde73e4d12138',
+                credential: '3B3C7N3k1x+1p+z5'
+              },
+              {
+                urls: 'turn:a.relay.metered.ca:443?transport=tcp',
+                username: 'e8dd65b92f6dde73e4d12138',
+                credential: '3B3C7N3k1x+1p+z5'
+              }
             ]
           }
         };
@@ -3269,22 +3309,22 @@ function renderSync() {
 
         p.on('open', () => {
           if (this.peer !== p) return;
-          this.updateStatus();
+          this.updateStatus('Recherche en cours');
           render();
-          if (this.slotIndex > 0) {
-            this.dialLowerSlots(clean);
-            this.scheduleRetry(clean, 3500);
-          }
+          this.dialOtherSlots(clean);
+          this.scheduleRetry(clean, 3500);
         });
 
         p.on('connection', (c) => {
           if (this.peer !== p) return;
+          this.updateStatus('Connexion entrante');
+          if (ui.view === 'sync') render();
           this.bind(c);
         });
 
         p.on('disconnected', () => {
           if (this.peer !== p) return;
-          this.updateStatus();
+          this.updateStatus('Reconnexion au serveur');
           render();
           this.scheduleRetry(clean, 2500);
         });
@@ -3302,7 +3342,7 @@ function renderSync() {
             this.scheduleRetry(clean, 3000);
             return;
           }
-          this.updateStatus();
+          this.updateStatus(`Erreur ${err.type || 'réseau'}`);
           render();
           this.scheduleRetry(clean, 4000);
         });
@@ -3314,25 +3354,25 @@ function renderSync() {
           try { c.close(); } catch (e) {}
           return;
         }
-        this.conns.filter(x => x && x.peer === c.peer && x !== c).forEach(old => {
-          clearTimeout(old._openTimer);
-          try { old.close(); } catch (e) {}
-        });
-        this.conns = this.conns.filter(x => x && x.peer !== c.peer);
         c._lastSeen = Date.now();
+        c._chunks = {};
         this.conns.push(c);
 
         const onReady = () => {
           clearTimeout(c._openTimer);
           c._connecting = false;
           c._lastSeen = Date.now();
-          this.soloTries = 0;
+          this.conns.filter(x => x && x.peer === c.peer && x !== c).forEach(dup => {
+            clearTimeout(dup._openTimer);
+            try { dup.close(); } catch (e) {}
+          });
+          this.conns = this.conns.filter(x => x && (x.peer !== c.peer || x === c));
           clearTimeout(this.retryTimer);
           this.updateStatus();
           if (computeStateRichness(state).score > 0) {
             this.sendState(c, false);
           } else {
-            try { c.send({ type: 'REQUEST_STATE' }); } catch (e) {}
+            this.sendJson(c, { type: 'REQUEST_STATE' });
           }
           render();
         };
@@ -3340,10 +3380,28 @@ function renderSync() {
         if (c.open) onReady();
         else c.on('open', onReady);
 
-        c.on('data', (d) => {
+        c.on('data', (rawData) => {
           c._lastSeen = Date.now();
+          let d = rawData;
+          if (typeof rawData === 'string') {
+            try { d = JSON.parse(rawData); } catch (e) { return; }
+          }
+          if (d?.type === 'SYNC_CHUNK' && d.transferId) {
+            const buf = c._chunks[d.transferId] || { parts: new Array(d.total), received: 0 };
+            if (buf.parts[d.index] === undefined) {
+              buf.parts[d.index] = d.part;
+              buf.received++;
+            }
+            c._chunks[d.transferId] = buf;
+            if (buf.received >= d.total) {
+              delete c._chunks[d.transferId];
+              try { d = JSON.parse(buf.parts.join('')); } catch (e) { return; }
+            } else {
+              return;
+            }
+          }
           if (d?.type === 'PING') {
-            try { c.send({ type: 'PONG' }); } catch (e) {}
+            this.sendJson(c, { type: 'PONG' });
             return;
           }
           if (d?.type === 'PONG') return;
@@ -3368,7 +3426,7 @@ function renderSync() {
           this.pendingAck = false;
           this.updateStatus();
           render();
-          if (state.syncCode && !this.hasOpenConnection() && this.slotIndex > 0) {
+          if (state.syncCode && !this.hasOpenConnection()) {
             this.scheduleRetry(state.syncCode, 2000);
           }
         };
@@ -3387,12 +3445,7 @@ function renderSync() {
         const targets = targetConn ? [targetConn] : this.conns;
         let sent = false;
         targets.forEach(c => {
-          if (c && c.open) {
-            try {
-              c.send(msg);
-              sent = true;
-            } catch (e) {}
-          }
+          if (this.sendJson(c, msg)) sent = true;
         });
         if (sent) {
           this.pendingAck = true;
@@ -3406,11 +3459,7 @@ function renderSync() {
         render();
       },
       requestPull() {
-        this.conns.forEach(c => {
-          if (c && c.open) {
-            try { c.send({ type: 'REQUEST_STATE' }); } catch (e) {}
-          }
-        });
+        this.conns.forEach(c => this.sendJson(c, { type: 'REQUEST_STATE' }));
       },
       disconnect(clear = true) {
         clearTimeout(this.retryTimer);
@@ -3440,7 +3489,7 @@ function renderSync() {
           try { c.close(); } catch (e) {}
           return;
         }
-        try { c.send({ type: 'PING' }); } catch (e) {
+        if (!syncManager.sendJson(c, { type: 'PING' })) {
           try { c.close(); } catch (err) {}
         }
       });
@@ -3454,14 +3503,10 @@ function renderSync() {
         if (syncManager.peer.disconnected) {
           try { syncManager.peer.reconnect(); } catch (e) {}
         }
-        if (!syncManager.hasOpenConnection() && syncManager.slotIndex > 0) {
-          syncManager.dialLowerSlots(state.syncCode);
+        if (!syncManager.hasOpenConnection()) {
+          syncManager.dialOtherSlots(state.syncCode);
         } else {
-          syncManager.conns.forEach(c => {
-            if (c && c.open) {
-              try { c.send({ type: 'PING' }); } catch (e) {}
-            }
-          });
+          syncManager.conns.forEach(c => syncManager.sendJson(c, { type: 'PING' }));
         }
       }
     };
