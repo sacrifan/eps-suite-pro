@@ -1502,7 +1502,7 @@ function renderSync() {
               <p class="text-xs font-semibold text-blue-600">Intègre un code ici et le même code sur tous tes autres appareils</p>
             </div>
             <div class="flex gap-2">
-              <input type="text" id="sync-code-input" value="${esc(state.syncCode)}" placeholder="Ex: EPS-PRO-42" class="flex-1 p-3 rounded-xl border bg-slate-50 font-black uppercase text-sm" />
+              <input type="text" id="sync-code-input" value="${esc(state.syncCode)}" onkeydown="if(event.key==='Enter')syncManager.init(this.value)" placeholder="Ex: EPS-PRO-42" class="flex-1 p-3 rounded-xl border bg-slate-50 font-black uppercase text-sm" />
               <button onclick="syncManager.init($('sync-code-input').value)" class="px-4 py-3 rounded-xl bg-slate-900 text-white font-black text-xs">${isConnected ? 'Actualiser' : 'Connecter'}</button>
               ${state.syncCode ? `<button onclick="syncManager.disconnect()" class="px-3 py-3 rounded-xl bg-red-50 text-red-600 font-bold text-xs">Off</button>` : ''}
             </div>
@@ -3161,6 +3161,7 @@ function renderSync() {
       syncedBaselineAt: 0,
       retryTimer: null,
       slotIndex: 0,
+      soloTries: 0,
       hasOpenConnection() {
         return this.conns.some(c => c && c.open);
       },
@@ -3188,7 +3189,7 @@ function renderSync() {
           this.statusText = 'Non connecté.';
         }
       },
-      scheduleRetry(clean, delay = 4000) {
+      scheduleRetry(clean, delay = 3500) {
         clearTimeout(this.retryTimer);
         this.retryTimer = setTimeout(() => {
           if (!state.syncCode || state.syncCode !== clean || this.hasOpenConnection()) return;
@@ -3196,28 +3197,43 @@ function renderSync() {
             if (this.peer.disconnected) {
               try { this.peer.reconnect(); } catch (e) {}
             }
-            this.dialOtherSlots(clean);
-            this.scheduleRetry(clean, 4000);
+            if (this.slotIndex > 0) {
+              this.soloTries++;
+              if (this.soloTries >= 3) {
+                this.soloTries = 0;
+                this.init(clean, 0);
+                return;
+              }
+              this.dialLowerSlots(clean);
+            }
+            this.scheduleRetry(clean, 3500);
           } else {
             this.init(clean, 0);
           }
         }, delay);
       },
-      dialOtherSlots(clean) {
-        if (!this.peer || this.peer.destroyed || this.peer.disconnected) return;
+      dialLowerSlots(clean) {
+        if (!this.peer || this.peer.destroyed || this.peer.disconnected || this.slotIndex <= 0) return;
         const slots = this.getSlotIds(clean);
-        slots.forEach(targetId => {
-          if (targetId === this.peer.id) return;
-          if (this.conns.some(c => c && c.peer === targetId && (c.open || c._connecting))) return;
+        for (let i = 0; i < this.slotIndex && i < slots.length; i++) {
+          const targetId = slots[i];
+          if (targetId === this.peer.id) continue;
+          if (this.conns.some(c => c && c.peer === targetId && (c.open || c._connecting))) continue;
           try {
-            const c = this.peer.connect(targetId, { reliable: true });
+            const c = this.peer.connect(targetId, { serialization: 'json' });
             if (c) {
               c._connecting = true;
-              setTimeout(() => { c._connecting = false; }, 6000);
+              c._openTimer = setTimeout(() => {
+                if (!c.open) {
+                  c._connecting = false;
+                  this.conns = this.conns.filter(x => x !== c);
+                  try { c.close(); } catch (e) {}
+                }
+              }, 7000);
               this.bind(c);
             }
           } catch (e) {}
-        });
+        }
       },
       init(rawCode, slotIdx = 0) {
         const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -3228,28 +3244,20 @@ function renderSync() {
 
         this.disconnect(false);
         this.slotIndex = slotIdx;
+        this.soloTries = 0;
         this.status = 'connecting';
         this.statusText = `Connexion au salon "${clean}"...`;
         render();
 
         const peerOpts = {
           debug: 0,
+          pingInterval: 5000,
           config: {
+            iceCandidatePoolSize: 2,
             iceServers: [
               { urls: 'stun:stun.l.google.com:19302' },
               { urls: 'stun:stun1.l.google.com:19302' },
-              { urls: 'stun:stun2.l.google.com:19302' },
-              { urls: 'stun:openrelay.metered.ca:80' },
-              {
-                urls: 'turn:openrelay.metered.ca:80',
-                username: 'openrelayproject',
-                credential: 'openrelayproject'
-              },
-              {
-                urls: 'turn:openrelay.metered.ca:443',
-                username: 'openrelayproject',
-                credential: 'openrelayproject'
-              }
+              { urls: 'stun:stun.cloudflare.com:3478' }
             ]
           }
         };
@@ -3263,8 +3271,10 @@ function renderSync() {
           if (this.peer !== p) return;
           this.updateStatus();
           render();
-          this.dialOtherSlots(clean);
-          this.scheduleRetry(clean, 4000);
+          if (this.slotIndex > 0) {
+            this.dialLowerSlots(clean);
+            this.scheduleRetry(clean, 3500);
+          }
         });
 
         p.on('connection', (c) => {
@@ -3288,12 +3298,13 @@ function renderSync() {
             return;
           }
           if (err.type === 'peer-unavailable') {
-            this.scheduleRetry(clean, 4000);
+            this.conns = this.conns.filter(x => x && x.open);
+            this.scheduleRetry(clean, 3000);
             return;
           }
           this.updateStatus();
           render();
-          this.scheduleRetry(clean, 5000);
+          this.scheduleRetry(clean, 4000);
         });
       },
       bind(c) {
@@ -3303,22 +3314,19 @@ function renderSync() {
           try { c.close(); } catch (e) {}
           return;
         }
-        const existingPending = this.conns.find(x => x && !x.open && x.peer === c.peer && x !== c);
-        if (existingPending) {
-          if (this.peer && this.peer.id > c.peer) {
-            try { c.close(); } catch (e) {}
-            return;
-          }
-          try { existingPending.close(); } catch (e) {}
-        }
-
+        this.conns.filter(x => x && x.peer === c.peer && x !== c).forEach(old => {
+          clearTimeout(old._openTimer);
+          try { old.close(); } catch (e) {}
+        });
         this.conns = this.conns.filter(x => x && x.peer !== c.peer);
         c._lastSeen = Date.now();
         this.conns.push(c);
 
         const onReady = () => {
+          clearTimeout(c._openTimer);
           c._connecting = false;
           c._lastSeen = Date.now();
+          this.soloTries = 0;
           clearTimeout(this.retryTimer);
           this.updateStatus();
           if (computeStateRichness(state).score > 0) {
@@ -3354,12 +3362,13 @@ function renderSync() {
         });
 
         const onClosed = () => {
+          clearTimeout(c._openTimer);
           c._connecting = false;
           this.conns = this.conns.filter(x => x !== c);
           this.pendingAck = false;
           this.updateStatus();
           render();
-          if (state.syncCode && !this.hasOpenConnection()) {
+          if (state.syncCode && !this.hasOpenConnection() && this.slotIndex > 0) {
             this.scheduleRetry(state.syncCode, 2000);
           }
         };
@@ -3439,14 +3448,21 @@ function renderSync() {
 
     const wakeUpSync = () => {
       if (!state.syncCode) return;
-      if (!syncManager.hasOpenConnection()) {
+      if (!syncManager.peer || syncManager.peer.destroyed) {
         syncManager.init(state.syncCode, 0);
       } else {
-        syncManager.conns.forEach(c => {
-          if (c && c.open) {
-            try { c.send({ type: 'PING' }); } catch (e) {}
-          }
-        });
+        if (syncManager.peer.disconnected) {
+          try { syncManager.peer.reconnect(); } catch (e) {}
+        }
+        if (!syncManager.hasOpenConnection() && syncManager.slotIndex > 0) {
+          syncManager.dialLowerSlots(state.syncCode);
+        } else {
+          syncManager.conns.forEach(c => {
+            if (c && c.open) {
+              try { c.send({ type: 'PING' }); } catch (e) {}
+            }
+          });
+        }
       }
     };
 
@@ -3458,10 +3474,6 @@ function renderSync() {
     window.addEventListener('beforeunload', () => {
       syncManager.disconnect(false);
     });
-
- window.addEventListener('beforeunload', () => {
-   syncManager.disconnect(false);
- });
 
     // =========================================================================
     // 9. DÉMARRAGE
