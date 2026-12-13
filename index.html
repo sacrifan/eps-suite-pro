@@ -15,9 +15,10 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; }
+    button, input, select, textarea, label, [onclick] { touch-action: manipulation; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #e6eef6 url('fond-v2.jpg') center/cover no-repeat fixed;
+      background: #e6eef6 url('fond-v2.jpg') center/cover no-repeat;
       color: #0f172a;
       overscroll-behavior-y: contain;
     }
@@ -275,7 +276,9 @@
 
     let saveTimer = null;
     function saveState(broadcast = true, immediate = false, touchTimestamp = true) {
-      if (touchTimestamp) state.updatedAt = Date.now();
+      if (touchTimestamp) {
+        state.updatedAt = Math.max(Date.now(), (state.updatedAt || 0) + 1);
+      }
       const commit = () => {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
         if (broadcast && syncManager.hasOpenConnection()) syncManager.sendState();
@@ -1487,12 +1490,15 @@ if (ui.clsTab === 'groups' && gcfg) {
 
 function renderSync() {
       const isConnected = syncManager.hasOpenConnection();
+      const syncStateBadge = syncManager.pendingAck
+        ? ' · <span class="text-amber-600">⏳ Envoi en cours...</span>'
+        : (syncManager.lastSyncTime ? ` · <span class="text-emerald-700">✓ Confirmé à ${syncManager.lastSyncTime}</span>` : '');
       return `
         <main class="p-4 max-w-2xl mx-auto space-y-4">
           <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
             <h2 class="font-black text-base">🔄 Sync directe Tablette ↔ Téléphone (P2P)</h2>
             <div class="space-y-0.5">
-              <p class="text-xs font-bold ${isConnected ? 'text-emerald-700' : 'text-slate-600'}">${esc(syncManager.statusText)}${syncManager.lastSyncTime ? ` · Dernière synchro à ${syncManager.lastSyncTime}` : ''}</p>
+              <p class="text-xs font-bold ${isConnected ? 'text-emerald-700' : 'text-slate-600'}">${esc(syncManager.statusText)}${syncStateBadge}</p>
               <p class="text-xs font-semibold text-blue-600">Intègre un code ici et le même code sur tous tes autres appareils</p>
             </div>
             <div class="flex gap-2">
@@ -2273,7 +2279,9 @@ function renderSync() {
       const c = getActiveClass(), f = getActiveFolder(c); if (!c || !f) return;
       const rows = [['Nom', 'Prénom', 'Groupe', 'Rôle', 'Moyenne', ...f.columns.map(col => col.title)].join(';')];
       getSortedStudents(c).forEach(st => rows.push([st.lastName, st.firstName, getStudentGroup(c, st.id)?.name || '', isStudentGroupReferee(c, st.id) ? 'Arbitre' : '', computeStudentFolderAverage(f, st.id), ...f.columns.map(col => col.values[st.id] ?? '')].join(';')));
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = `${c.name}_${f.name}.csv`; a.click();
+      const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+      const a = document.createElement('a'); a.href = url; a.download = `${c.name}_${f.name}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
 // Groupes & Dispenses
@@ -2334,23 +2342,6 @@ function renderSync() {
     function autoDistributeGroups(mode) {
       const c = getActiveClass(), cfg = getActiveGroupConfig(c), f = getActiveFolder(c);
       if (!c || !cfg?.groups.length || cfg.locked) return;
-      let list = [...c.students];
-      mode === 'random' ? list.sort(() => Math.random() - 0.5) : list.sort((a, b) => (parseFloat(computeStudentFolderAverage(f, b.id)) || 10) - (parseFloat(computeStudentFolderAverage(f, a.id)) || 10));
-      cfg.assignments = {}; cfg.referees = {};
-      list.forEach((st, idx) => { const cyc = Math.floor(idx / cfg.groups.length), pos = idx % cfg.groups.length; cfg.assignments[st.id] = cfg.groups[mode === 'balanced' && cyc % 2 ? cfg.groups.length - 1 - pos : pos].id; });
-      saveState(); render();
-    }
-    function assignStudentToGroup(sId, gId) {
-      const cfg = getActiveGroupConfig(getActiveClass()); if (!cfg) return;
-      if (!gId) { delete cfg.assignments[sId]; delete cfg.referees?.[sId]; } else cfg.assignments[sId] = gId;
-      saveState(); render();
-    }
-    function toggleGroupReferee(sId) {
-      const cfg = getActiveGroupConfig(getActiveClass()); if (!cfg?.assignments?.[sId]) return;
-      cfg.referees = cfg.referees || {}; cfg.referees[sId] ? delete cfg.referees[sId] : (cfg.referees[sId] = true); saveState(); render();
-    }
-    function autoDistributeGroups(mode) {
-      const c = getActiveClass(), cfg = getActiveGroupConfig(c), f = getActiveFolder(c); if (!c || !cfg?.groups.length) return;
       let list = [...c.students];
       mode === 'random' ? list.sort(() => Math.random() - 0.5) : list.sort((a, b) => (parseFloat(computeStudentFolderAverage(f, b.id)) || 10) - (parseFloat(computeStudentFolderAverage(f, a.id)) || 10));
       cfg.assignments = {}; cfg.referees = {};
@@ -2678,7 +2669,9 @@ function renderSync() {
     }
     function importClassToAtp() {
       if (!state.classes.length) return alert('Aucune classe créée.');
-      const c = state.classes.find(x => x.name.toLowerCase() === prompt(`Classe à importer (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name)?.toLowerCase()) || state.classes[0];
+      const answer = prompt(`Classe à importer (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name);
+      if (answer === null) return;
+      const c = state.classes.find(x => x.name.toLowerCase() === answer.trim().toLowerCase()) || state.classes[0];
       launchAtpFromClass(c.id);
     }
     function addAtpPlayerManual() {
@@ -2720,12 +2713,25 @@ function renderSync() {
     function customTimerInput(id) { const t = state.timers.find(x => x.id === id), m = Number(prompt('Minutes :', '1')) || 0, s = Number(prompt('Secondes :', '30')) || 0; if (t && (m + s > 0)) { t.durationMs = (m * 60 + s) * 1000; t.elapsedMs = 0; saveState(); render(); } }
     function allChronosAction(act) { const now = Date.now(); state.timers.forEach(t => { if (act === 'start' && !t.running) { t.startedAt = now; t.running = true; } if (act === 'pause' && t.running) { t.elapsedMs += now - t.startedAt; t.running = false; t.startedAt = null; } if (act === 'reset') { t.running = false; t.startedAt = null; t.elapsedMs = 0; t.laps = []; t.alerted = false; } }); saveState(); render(); }
     function playBeep(f = 880, d = 0.25) { try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.connect(g); g.connect(ctx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + d); o.stop(ctx.currentTime + d); } catch (e) {} }
-    setInterval(() => { if (ui.view !== 'chrono') return; let ch = false; state.timers.forEach(t => { const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id); if (el) el.textContent = formatMs(cur); if (t.mode === 'timer' && t.running && cur <= 0) { t.running = false; t.elapsedMs = t.durationMs; t.alerted = true; playBeep(980, 0.5); ch = true; } }); if (ch) { saveState(); render(); } }, 60);
-
+    setInterval(() => {
+      if (ui.view !== 'chrono' || !state.timers.some(t => t.running)) return;
+      let ch = false;
+      state.timers.forEach(t => {
+        if (!t.running) return;
+        const cur = getTimerCurrentMs(t), el = $('timer-val-' + t.id);
+        if (el) el.textContent = formatMs(cur);
+        if (t.mode === 'timer' && cur <= 0) { t.running = false; t.elapsedMs = t.durationMs; t.alerted = true; playBeep(980, 0.5); ch = true; }
+      });
+      if (ch) { saveState(); render(); }
+    }, 60);
+	
     // Aléatoire
     function createRandomList() { const n = prompt('Nom de la liste :', 'Liste EPS'); if (n?.trim()) { const l = { id: 'rl_' + uid(), name: n.trim(), items: ['Élève 1', 'Élève 2', 'Élève 3', 'Élève 4'] }; state.randomLists.push(l); state.activeRandomListId = l.id; saveState(); render(); } }
     function importClassToRandom() {
-      const c = state.classes.find(x => x.name.toLowerCase() === prompt(`Classe (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name)?.toLowerCase()) || state.classes[0];
+      if (!state.classes.length) return alert('Aucune classe créée.');
+      const answer = prompt(`Classe (${state.classes.map(x => x.name).join(', ')}) :`, state.classes[0].name);
+      if (answer === null) return;
+      const c = state.classes.find(x => x.name.toLowerCase() === answer.trim().toLowerCase()) || state.classes[0];
       if (!c.students.length) return alert('Classe vide.');
       const l = { id: 'rl_' + uid(), classId: c.id, name: 'Élèves - ' + c.name, items: c.students.map(s => `${s.lastName} ${s.firstName}`.trim()) };
       state.randomLists.push(l); state.activeRandomListId = l.id; ui.rndExcluded = []; ui.rndWinner = null; saveState(); render();
@@ -2849,18 +2855,24 @@ function renderSync() {
       },
       touchStart(e, p) {
         if (['SELECT', 'BUTTON', 'INPUT'].includes(e.target.tagName)) return;
-        const t = e.touches[0]; let active = false, lastZone = null;
+        const t = e.touches[0], startAt = Date.now(); let active = false, cancelled = false, lastZone = null;
         const move = (ev) => {
+          if (cancelled) return;
           const tc = ev.touches[0];
-          if (!active) { if (Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY) < 10) return; active = true; this.ghost = document.createElement('div'); this.ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl text-white font-black text-xs shadow-xl pointer-events-none'; this.ghost.style.background = p.color || '#0f172a'; this.ghost.textContent = p.label; document.body.appendChild(this.ghost); }
+          if (!active) {
+            const dist = Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY);
+            if (dist > 12 && Date.now() - startAt < 140) { cancelled = true; return; }
+            if (dist < 10) return;
+            active = true; this.ghost = document.createElement('div'); this.ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl text-white font-black text-xs shadow-xl pointer-events-none'; this.ghost.style.background = p.color || '#0f172a'; this.ghost.textContent = p.label; document.body.appendChild(this.ghost);
+          }
           ev.preventDefault(); this.ghost.style.left = (tc.clientX + 12) + 'px'; this.ghost.style.top = (tc.clientY - 14) + 'px';
           const el = document.elementFromPoint(tc.clientX, tc.clientY)?.closest(`[data-drop-zone="${p.kind}"]`);
           if (lastZone && lastZone !== el) lastZone.classList.remove('drop-target-active');
           if (el) el.classList.add('drop-target-active');
           lastZone = el;
         };
-        const end = () => { document.removeEventListener('touchmove', move); document.removeEventListener('touchend', end); if (active && lastZone) this.execute(p, p.kind, lastZone.getAttribute('data-drop-val')); this.clear(); };
-        document.addEventListener('touchmove', move, { passive: false }); document.addEventListener('touchend', end);
+        const end = () => { document.removeEventListener('touchmove', move); document.removeEventListener('touchend', end); document.removeEventListener('touchcancel', end); if (active && lastZone) this.execute(p, p.kind, lastZone.getAttribute('data-drop-val')); this.clear(); };
+        document.addEventListener('touchmove', move, { passive: false }); document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
       }
     };
 
@@ -3028,9 +3040,15 @@ function renderSync() {
       const mod = MODULES.find(m => m.id === modId); if (!mod?.backupKeys) return;
       const payload = { app: 'EPS_SUITE_PRO_MODULE', moduleId: mod.id, moduleTitle: mod.title, exportedAt: new Date().toISOString(), data: {} };
       mod.backupKeys.forEach(k => payload.data[k] = state[k]);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })); a.download = `EPS_${mod.id}_${todayISO()}.json`; a.click();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `EPS_${mod.id}_${todayISO()}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
-    function exportFullJSON() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })); a.download = `EPS_Suite_Pro_Complet_${todayISO()}.json`; a.click(); }
+    function exportFullJSON() {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `EPS_Suite_Pro_Complet_${todayISO()}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
     function importAnyJSON(e) {
       const f = e.target.files?.[0]; if (!f) return;
       const r = new FileReader(); r.onload = (ev) => {
@@ -3055,17 +3073,33 @@ function renderSync() {
       saveState(); render();
     }
 
-// Sync P2P avec sécurité anti-écrasement
-    function handleIncomingSyncState(remoteRaw, forced = false) {
+// Sync P2P avec sécurité anti-écrasement, horloge monotone et ACK
+    function scheduleSafeSyncRender() {
+      const ae = document.activeElement;
+      const isEditingField = ae && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
+      if (isEditingField) {
+        ae.addEventListener('blur', () => render(), { once: true });
+      } else {
+        render();
+      }
+    }
+
+    function handleIncomingSyncState(remoteRaw, forced = false, fromConn = null, baseUpdatedAt = 0) {
       const remote = hydrateState(remoteRaw);
       const localStats = computeStateRichness(state);
       const remoteStats = computeStateRichness(remote);
+      const isKnownSyncChain =
+        syncManager.syncedBaselineAt > 0 &&
+        (baseUpdatedAt === syncManager.syncedBaselineAt || (remote.updatedAt || 0) > syncManager.syncedBaselineAt);
+
       const isDowngrade =
-        (localStats.score > 0 && remoteStats.score === 0) ||
-        (localStats.classes > 0 && remoteStats.classes < localStats.classes) ||
-        (localStats.students > 0 && remoteStats.students < localStats.students) ||
-        (localStats.evals > 0 && remoteStats.evals < localStats.evals) ||
-        (localStats.score > 20 && remoteStats.score < localStats.score * 0.65);
+        !isKnownSyncChain && (
+          (localStats.score > 0 && remoteStats.score === 0) ||
+          (localStats.classes > 0 && remoteStats.classes < localStats.classes) ||
+          (localStats.students > 0 && remoteStats.students < localStats.students) ||
+          (localStats.evals > 0 && remoteStats.evals < localStats.evals) ||
+          (localStats.score > 20 && remoteStats.score < localStats.score * 0.65)
+        );
 
       if (isDowngrade) {
         createInternalSnapshot('Sécurité avant transfert P2P', true);
@@ -3075,13 +3109,23 @@ function renderSync() {
       }
 
       const localIsEmpty = localStats.score === 0 && remoteStats.score > 0;
-      if (forced || localIsEmpty || (remote.updatedAt || 0) >= (state.updatedAt || 0)) {
+      const shouldApply = forced || localIsEmpty || (remote.updatedAt || 0) > (state.updatedAt || 0);
+
+      if (shouldApply) {
         const keepCode = state.syncCode;
         state = remote;
         if (keepCode) state.syncCode = keepCode;
+        state.updatedAt = Math.max(Date.now(), remote.updatedAt || 0);
+        syncManager.syncedBaselineAt = state.updatedAt;
         syncManager.lastSyncTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         saveState(false, true, false);
-        render();
+        scheduleSafeSyncRender();
+      } else if ((state.updatedAt || 0) > (remote.updatedAt || 0) && fromConn?.open) {
+        syncManager.sendState(fromConn, false);
+      }
+
+      if (fromConn?.open) {
+        try { fromConn.send({ type: 'ACK', updatedAt: remote.updatedAt || 0 }); } catch (e) {}
       }
     }
 
@@ -3091,259 +3135,329 @@ function renderSync() {
       const keepCode = state.syncCode;
       state = hydrateState(ui.syncConflictModal.remoteState);
       if (keepCode) state.syncCode = keepCode;
+      state.updatedAt = Math.max(Date.now(), (state.updatedAt || 0) + 1);
+      syncManager.syncedBaselineAt = state.updatedAt;
       ui.syncConflictModal = null;
       syncManager.lastSyncTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      saveState(false, true, true);
+      saveState(false, true, false);
       render();
     }
 
     function rejectIncomingSyncState() {
       ui.syncConflictModal = null;
-      state.updatedAt = Date.now();
-      saveState(true, true, true);
+      state.updatedAt = Math.max(Date.now(), (state.updatedAt || 0) + 1);
+      syncManager.syncedBaselineAt = state.updatedAt;
+      saveState(true, true, false);
       render();
     }
 
     const syncManager = {
-   peer: null,
-   conns: [],
-   status: 'offline',
-   statusText: 'Non connecté.',
-   lastSyncTime: '',
-   retryTimer: null,
-   slotIndex: 0,
-   hasOpenConnection() {
-     return this.conns.some(c => c && c.open);
-   },
-   getOpenCount() {
-     return this.conns.filter(c => c && c.open).length;
-   },
-   getSlotIds(clean) {
-     return [
-       'eps-pro-slot-1-' + clean,
-       'eps-pro-slot-2-' + clean,
-       'eps-pro-slot-3-' + clean
-     ];
-   },
-   updateStatus() {
-     const count = this.getOpenCount();
-     if (count > 0) {
-       this.status = 'connected';
-       this.statusText = `Connecté (${state.syncCode} · ${count} appareil${count > 1 ? 's' : ''})`;
-     } else if (this.peer && !this.peer.destroyed) {
-       this.status = 'connecting';
-       this.statusText = `En attente de reconnexion sur "${state.syncCode}"...`;
-     } else {
-       this.status = 'offline';
-       this.statusText = 'Non connecté.';
-     }
-   },
-   scheduleRetry(clean, delay = 5000) {
-     clearTimeout(this.retryTimer);
-     this.retryTimer = setTimeout(() => {
-       if (!state.syncCode || state.syncCode !== clean || this.hasOpenConnection()) return;
-       if (this.peer && !this.peer.destroyed) {
-         if (this.peer.disconnected) {
-           try { this.peer.reconnect(); } catch (e) {}
-         }
-         this.dialOtherSlots(clean);
-         this.scheduleRetry(clean, 5000);
-       } else {
-         this.slotIndex = 0;
-         this.init(clean, 0);
-       }
-     }, delay);
-   },
-   dialOtherSlots(clean) {
-     if (!this.peer || this.peer.destroyed || this.peer.disconnected) return;
-     const slots = this.getSlotIds(clean);
-     slots.forEach(targetId => {
-       if (targetId === this.peer.id) return;
-       if (this.conns.some(c => c && c.peer === targetId && (c.open || c.peerConnection?.connectionState === 'connecting'))) return;
-       try {
-         const c = this.peer.connect(targetId, { reliable: true });
-         if (c) this.bind(c);
-       } catch (e) {}
-     });
-   },
-   init(rawCode, slotIdx = 0) {
-     const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-     if (!clean) return;
-     state.syncCode = clean;
-     saveState(false, false, false);
-     if (typeof Peer === 'undefined') return setTimeout(() => this.init(clean, slotIdx), 600);
+      peer: null,
+      conns: [],
+      status: 'offline',
+      statusText: 'Non connecté.',
+      lastSyncTime: '',
+      pendingAck: false,
+      syncedBaselineAt: 0,
+      retryTimer: null,
+      slotIndex: 0,
+      hasOpenConnection() {
+        return this.conns.some(c => c && c.open);
+      },
+      getOpenCount() {
+        return this.conns.filter(c => c && c.open).length;
+      },
+      getSlotIds(clean) {
+        return [
+          'eps-pro-slot-1-' + clean,
+          'eps-pro-slot-2-' + clean,
+          'eps-pro-slot-3-' + clean,
+          'eps-pro-slot-4-' + clean
+        ];
+      },
+      updateStatus() {
+        const count = this.getOpenCount();
+        if (count > 0) {
+          this.status = 'connected';
+          this.statusText = `Connecté (${state.syncCode} · ${count} appareil${count > 1 ? 's' : ''})`;
+        } else if (this.peer && !this.peer.destroyed) {
+          this.status = 'connecting';
+          this.statusText = `En attente de l'autre appareil (${state.syncCode})...`;
+        } else {
+          this.status = 'offline';
+          this.statusText = 'Non connecté.';
+        }
+      },
+      scheduleRetry(clean, delay = 4000) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => {
+          if (!state.syncCode || state.syncCode !== clean || this.hasOpenConnection()) return;
+          if (this.peer && !this.peer.destroyed) {
+            if (this.peer.disconnected) {
+              try { this.peer.reconnect(); } catch (e) {}
+            }
+            this.dialOtherSlots(clean);
+            this.scheduleRetry(clean, 4000);
+          } else {
+            this.init(clean, 0);
+          }
+        }, delay);
+      },
+      dialOtherSlots(clean) {
+        if (!this.peer || this.peer.destroyed || this.peer.disconnected) return;
+        const slots = this.getSlotIds(clean);
+        slots.forEach(targetId => {
+          if (targetId === this.peer.id) return;
+          if (this.conns.some(c => c && c.peer === targetId && (c.open || c._connecting))) return;
+          try {
+            const c = this.peer.connect(targetId, { reliable: true });
+            if (c) {
+              c._connecting = true;
+              setTimeout(() => { c._connecting = false; }, 6000);
+              this.bind(c);
+            }
+          } catch (e) {}
+        });
+      },
+      init(rawCode, slotIdx = 0) {
+        const clean = (rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        if (!clean) return;
+        state.syncCode = clean;
+        saveState(false, false, false);
+        if (typeof Peer === 'undefined') return setTimeout(() => this.init(clean, slotIdx), 600);
 
-     this.disconnect(false);
-     this.slotIndex = slotIdx;
-     this.status = 'connecting';
-     this.statusText = `Connexion au salon "${clean}"...`;
-     render();
+        this.disconnect(false);
+        this.slotIndex = slotIdx;
+        this.status = 'connecting';
+        this.statusText = `Connexion au salon "${clean}"...`;
+        render();
 
-     const peerOpts = {
-       debug: 0,
-       config: {
-         iceServers: [
-           { urls: 'stun:stun.l.google.com:19302' },
-           { urls: 'stun:stun1.l.google.com:19302' },
-           { urls: 'stun:openrelay.metered.ca:80' },
-           {
-             urls: 'turn:openrelay.metered.ca:80',
-             username: 'openrelayproject',
-             credential: 'openrelayproject'
-           },
-           {
-             urls: 'turn:openrelay.metered.ca:443',
-             username: 'openrelayproject',
-             credential: 'openrelayproject'
-           }
-         ]
-       }
-     };
+        const peerOpts = {
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' },
+              { urls: 'stun:stun2.l.google.com:19302' },
+              { urls: 'stun:openrelay.metered.ca:80' },
+              {
+                urls: 'turn:openrelay.metered.ca:80',
+                username: 'openrelayproject',
+                credential: 'openrelayproject'
+              },
+              {
+                urls: 'turn:openrelay.metered.ca:443',
+                username: 'openrelayproject',
+                credential: 'openrelayproject'
+              }
+            ]
+          }
+        };
 
-     const slots = this.getSlotIds(clean);
-     const chosenId = slotIdx < slots.length ? slots[slotIdx] : undefined;
-     const p = chosenId ? new Peer(chosenId, peerOpts) : new Peer(peerOpts);
-     this.peer = p;
+        const slots = this.getSlotIds(clean);
+        const chosenId = slotIdx < slots.length ? slots[slotIdx] : undefined;
+        const p = chosenId ? new Peer(chosenId, peerOpts) : new Peer(peerOpts);
+        this.peer = p;
 
-     p.on('open', () => {
-       if (this.peer !== p) return;
-       this.updateStatus();
-       render();
-       this.dialOtherSlots(clean);
-       this.scheduleRetry(clean, 5000);
-     });
+        p.on('open', () => {
+          if (this.peer !== p) return;
+          this.updateStatus();
+          render();
+          this.dialOtherSlots(clean);
+          this.scheduleRetry(clean, 4000);
+        });
 
-     p.on('connection', (c) => {
-       if (this.peer !== p) return;
-       this.bind(c);
-     });
+        p.on('connection', (c) => {
+          if (this.peer !== p) return;
+          this.bind(c);
+        });
 
-     p.on('disconnected', () => {
-       if (this.peer !== p) return;
-       this.updateStatus();
-       render();
-       this.scheduleRetry(clean, 3000);
-     });
+        p.on('disconnected', () => {
+          if (this.peer !== p) return;
+          this.updateStatus();
+          render();
+          this.scheduleRetry(clean, 2500);
+        });
 
-     p.on('error', (err) => {
-       if (this.peer !== p) return;
-       if (err.type === 'unavailable-id' && slotIdx < slots.length) {
-         try { p.destroy(); } catch (e) {}
-         this.peer = null;
-         this.init(clean, slotIdx + 1);
-         return;
-       }
-       if (err.type === 'peer-unavailable') {
-         this.scheduleRetry(clean, 5000);
-         return;
-       }
-       this.updateStatus();
-       render();
-       this.scheduleRetry(clean, 6000);
-     });
-   },
-   bind(c) {
-     if (!c) return;
-     if (this.conns.some(existing => existing && existing.open && existing.peer === c.peer)) {
-       try { c.close(); } catch (e) {}
-       return;
-     }
-     this.conns = this.conns.filter(existing => existing && existing.peer !== c.peer);
-     this.conns.push(c);
+        p.on('error', (err) => {
+          if (this.peer !== p) return;
+          if (err.type === 'unavailable-id' && slotIdx < slots.length) {
+            try { p.destroy(); } catch (e) {}
+            this.peer = null;
+            this.init(clean, slotIdx + 1);
+            return;
+          }
+          if (err.type === 'peer-unavailable') {
+            this.scheduleRetry(clean, 4000);
+            return;
+          }
+          this.updateStatus();
+          render();
+          this.scheduleRetry(clean, 5000);
+        });
+      },
+      bind(c) {
+        if (!c) return;
+        const existingOpen = this.conns.find(x => x && x.open && x.peer === c.peer);
+        if (existingOpen && existingOpen !== c) {
+          try { c.close(); } catch (e) {}
+          return;
+        }
+        const existingPending = this.conns.find(x => x && !x.open && x.peer === c.peer && x !== c);
+        if (existingPending) {
+          if (this.peer && this.peer.id > c.peer) {
+            try { c.close(); } catch (e) {}
+            return;
+          }
+          try { existingPending.close(); } catch (e) {}
+        }
 
-     const onReady = () => {
-       clearTimeout(this.retryTimer);
-       this.updateStatus();
-       this.sendState(c, false);
-       render();
-     };
+        this.conns = this.conns.filter(x => x && x.peer !== c.peer);
+        c._lastSeen = Date.now();
+        this.conns.push(c);
 
-     if (c.open) onReady();
-     else c.on('open', onReady);
+        const onReady = () => {
+          c._connecting = false;
+          c._lastSeen = Date.now();
+          clearTimeout(this.retryTimer);
+          this.updateStatus();
+          if (computeStateRichness(state).score > 0) {
+            this.sendState(c, false);
+          } else {
+            try { c.send({ type: 'REQUEST_STATE' }); } catch (e) {}
+          }
+          render();
+        };
 
-     c.on('data', (d) => {
-       if (d?.type === 'PING') return;
-       if (d?.type === 'SYNC_STATE' && d.payload) {
-         handleIncomingSyncState(d.payload, Boolean(d.forced));
-       } else if (d?.type === 'REQUEST_STATE') {
-         this.sendState(c, true);
-       }
-     });
+        if (c.open) onReady();
+        else c.on('open', onReady);
 
-     const onClosed = () => {
-       this.conns = this.conns.filter(x => x !== c);
-       this.updateStatus();
-       render();
-       if (state.syncCode && !this.hasOpenConnection()) {
-         this.scheduleRetry(state.syncCode, 2500);
-       }
-     };
+        c.on('data', (d) => {
+          c._lastSeen = Date.now();
+          if (d?.type === 'PING') {
+            try { c.send({ type: 'PONG' }); } catch (e) {}
+            return;
+          }
+          if (d?.type === 'PONG') return;
+          if (d?.type === 'ACK') {
+            this.pendingAck = false;
+            this.syncedBaselineAt = Math.max(this.syncedBaselineAt, d.updatedAt || 0);
+            this.lastSyncTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            if (ui.view === 'sync') render();
+            return;
+          }
+          if (d?.type === 'SYNC_STATE' && d.payload) {
+            handleIncomingSyncState(d.payload, Boolean(d.forced), c, d.baseUpdatedAt || 0);
+          } else if (d?.type === 'REQUEST_STATE') {
+            this.sendState(c, true);
+          }
+        });
 
-     c.on('close', onClosed);
-     c.on('error', onClosed);
-   },
-   sendState(targetConn = null, forced = false) {
-     if (!forced && computeStateRichness(state).score === 0) return;
-     const msg = { type: 'SYNC_STATE', payload: state, forced };
-     const targets = targetConn ? [targetConn] : this.conns;
-     let sent = false;
-     targets.forEach(c => {
-       if (c && c.open) {
-         c.send(msg);
-         sent = true;
-       }
-     });
-     if (sent) {
-       this.lastSyncTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-     }
-   },
-   forcePush() {
-     state.updatedAt = Date.now();
-     saveState(false, true, false);
-     this.sendState(null, true);
-     render();
-   },
-   requestPull() {
-     this.conns.forEach(c => {
-       if (c && c.open) c.send({ type: 'REQUEST_STATE' });
-     });
-   },
-   disconnect(clear = true) {
-     clearTimeout(this.retryTimer);
-     const oldPeer = this.peer;
-     this.peer = null;
-     this.conns.forEach(c => { try { c.close(); } catch (e) {} });
-     this.conns = [];
-     if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
-     this.status = 'offline';
-     this.statusText = 'Non connecté.';
-     if (clear) {
-       state.syncCode = '';
-       saveState(false, false, false);
-     }
-     render();
-   }
- };
+        const onClosed = () => {
+          c._connecting = false;
+          this.conns = this.conns.filter(x => x !== c);
+          this.pendingAck = false;
+          this.updateStatus();
+          render();
+          if (state.syncCode && !this.hasOpenConnection()) {
+            this.scheduleRetry(state.syncCode, 2000);
+          }
+        };
 
- setInterval(() => {
-   syncManager.conns.forEach(c => {
-     if (c && c.open) {
-       try { c.send({ type: 'PING' }); } catch (e) {}
-     }
-   });
- }, 12000);
+        c.on('close', onClosed);
+        c.on('error', onClosed);
+      },
+      sendState(targetConn = null, forced = false) {
+        if (!forced && computeStateRichness(state).score === 0) return;
+        const msg = {
+          type: 'SYNC_STATE',
+          payload: state,
+          forced,
+          baseUpdatedAt: this.syncedBaselineAt
+        };
+        const targets = targetConn ? [targetConn] : this.conns;
+        let sent = false;
+        targets.forEach(c => {
+          if (c && c.open) {
+            try {
+              c.send(msg);
+              sent = true;
+            } catch (e) {}
+          }
+        });
+        if (sent) {
+          this.pendingAck = true;
+          this.syncedBaselineAt = Math.max(this.syncedBaselineAt, state.updatedAt || 0);
+        }
+      },
+      forcePush() {
+        state.updatedAt = Math.max(Date.now(), (state.updatedAt || 0) + 1);
+        saveState(false, true, false);
+        this.sendState(null, true);
+        render();
+      },
+      requestPull() {
+        this.conns.forEach(c => {
+          if (c && c.open) {
+            try { c.send({ type: 'REQUEST_STATE' }); } catch (e) {}
+          }
+        });
+      },
+      disconnect(clear = true) {
+        clearTimeout(this.retryTimer);
+        const oldPeer = this.peer;
+        this.peer = null;
+        this.conns.forEach(c => { try { c.close(); } catch (e) {} });
+        this.conns = [];
+        this.pendingAck = false;
+        if (oldPeer) { try { oldPeer.destroy(); } catch (e) {} }
+        this.status = 'offline';
+        this.statusText = 'Non connecté.';
+        if (clear) {
+          state.syncCode = '';
+          this.syncedBaselineAt = 0;
+          saveState(false, false, false);
+        }
+        render();
+      }
+    };
 
- document.addEventListener('visibilitychange', () => {
-   if (!document.hidden && state.syncCode && !syncManager.hasOpenConnection()) {
-     syncManager.init(state.syncCode, 0);
-   }
- });
+    setInterval(() => {
+      if (!state.syncCode) return;
+      const now = Date.now();
+      syncManager.conns.forEach(c => {
+        if (!c || !c.open) return;
+        if (c._lastSeen && now - c._lastSeen > 18000) {
+          try { c.close(); } catch (e) {}
+          return;
+        }
+        try { c.send({ type: 'PING' }); } catch (e) {
+          try { c.close(); } catch (err) {}
+        }
+      });
+    }, 7000);
 
- window.addEventListener('online', () => {
-   if (state.syncCode && !syncManager.hasOpenConnection()) {
-     syncManager.init(state.syncCode, 0);
-   }
- });
+    const wakeUpSync = () => {
+      if (!state.syncCode) return;
+      if (!syncManager.hasOpenConnection()) {
+        syncManager.init(state.syncCode, 0);
+      } else {
+        syncManager.conns.forEach(c => {
+          if (c && c.open) {
+            try { c.send({ type: 'PING' }); } catch (e) {}
+          }
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) wakeUpSync();
+    });
+    window.addEventListener('pageshow', wakeUpSync);
+    window.addEventListener('online', wakeUpSync);
+    window.addEventListener('beforeunload', () => {
+      syncManager.disconnect(false);
+    });
 
  window.addEventListener('beforeunload', () => {
    syncManager.disconnect(false);
@@ -3357,4 +3471,4 @@ function renderSync() {
     if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
   </script>
 </body>
-<!-- </html> -->
+</html>
