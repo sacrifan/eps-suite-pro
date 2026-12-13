@@ -256,7 +256,7 @@
       view: 'home', homeReorderMode: false,
       trnTab: 'matches',
       clsTab: 'grades', clsSortBy: 'lastName', clsCompact: false, activeFolderId: null,
-      selectedStudentModal: null, evalGraderModal: null, importEvalModal: false, addDispModal: false,
+      selectedStudentModal: null, evalGraderModal: null, importEvalModal: false, importEvalFolderNav: null, importEvalSearch: '', addDispModal: false,
       addCustomColModal: false, customIconPicker: null, excelImportPreview: null,
       copyColModal: null,
       evalFolderNav: null, editingEvalId: null, previewEvalId: null, moveEvalTarget: null, evalReturnContext: null,
@@ -389,32 +389,51 @@
     }
 
     function generateTournamentRounds(trn) {
-      const teams = trn.teams, n = teams.length, maxCourts = Math.min(trn.courts, Math.floor(n / 2)), unscheduled = [];
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) unscheduled.push({ id: uid(), t1: teams[i].id, t2: teams[j].id, s1: null, s2: null, refId: null });
+      const teams = trn.teams, n = teams.length, maxCourts = Math.min(trn.courts, Math.floor(n / 2));
+      const phases = trn.homeAndAway ? ['Aller', 'Retour'] : [null];
       const rounds = [], played = {}, lastRound = {}, refs = {};
       teams.forEach(t => { played[t.id] = 0; lastRound[t.id] = -2; refs[t.id] = 0; });
       let rIdx = 0;
-      while (unscheduled.length > 0 && rIdx < 50) {
-        const roundMatches = [], busy = new Set();
-        for (let c = 0; c < maxCourts; c++) {
-          let bestIdx = -1, bestScore = -99999;
-          unscheduled.forEach((m, i) => {
-            if (busy.has(m.t1) || busy.has(m.t2)) return;
-            const score = ((rIdx - lastRound[m.t1]) + (rIdx - lastRound[m.t2])) * 20 - (played[m.t1] + played[m.t2]) * 8;
-            if (score > bestScore) { bestScore = score; bestIdx = i; }
-          });
-          if (bestIdx !== -1) {
-            const m = unscheduled.splice(bestIdx, 1)[0];
-            m.court = c + 1; roundMatches.push(m); busy.add(m.t1); busy.add(m.t2);
-            played[m.t1]++; played[m.t2]++; lastRound[m.t1] = lastRound[m.t2] = rIdx;
+
+      phases.forEach((phaseLabel) => {
+        const unscheduled = [];
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            const isRetour = phaseLabel === 'Retour';
+            unscheduled.push({
+              id: uid(),
+              t1: isRetour ? teams[j].id : teams[i].id,
+              t2: isRetour ? teams[i].id : teams[j].id,
+              s1: null,
+              s2: null,
+              refId: null,
+              phase: phaseLabel
+            });
           }
         }
-        if (trn.withReferees) {
-          const idle = teams.filter(t => !busy.has(t.id));
-          roundMatches.forEach(m => { if (idle.length) { idle.sort((a, b) => refs[a.id] - refs[b.id]); const ref = idle.shift(); m.refId = ref.id; refs[ref.id]++; } });
+        while (unscheduled.length > 0 && rIdx < 120) {
+          const roundMatches = [], busy = new Set();
+          for (let c = 0; c < maxCourts; c++) {
+            let bestIdx = -1, bestScore = -99999;
+            unscheduled.forEach((m, i) => {
+              if (busy.has(m.t1) || busy.has(m.t2)) return;
+              const score = ((rIdx - lastRound[m.t1]) + (rIdx - lastRound[m.t2])) * 20 - (played[m.t1] + played[m.t2]) * 8;
+              if (score > bestScore) { bestScore = score; bestIdx = i; }
+            });
+            if (bestIdx !== -1) {
+              const m = unscheduled.splice(bestIdx, 1)[0];
+              m.court = c + 1; roundMatches.push(m); busy.add(m.t1); busy.add(m.t2);
+              played[m.t1]++; played[m.t2]++; lastRound[m.t1] = lastRound[m.t2] = rIdx;
+            }
+          }
+          if (trn.withReferees) {
+            const idle = teams.filter(t => !busy.has(t.id));
+            roundMatches.forEach(m => { if (idle.length) { idle.sort((a, b) => refs[a.id] - refs[b.id]); const ref = idle.shift(); m.refId = ref.id; refs[ref.id]++; } });
+          }
+          rounds.push({ number: ++rIdx, matches: roundMatches });
         }
-        rounds.push({ number: ++rIdx, matches: roundMatches });
-      }
+      });
+
       trn.rounds = rounds; saveState();
     }
 
@@ -638,12 +657,16 @@
                 <div><div class="font-bold text-sm">Arbitrage par les équipes</div><div class="text-xs text-slate-500">Les équipes au repos arbitrent</div></div>
                 <button onclick="toggleTrnRef()" class="px-4 py-2 rounded-xl font-bold text-xs ${trn.withReferees ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'}">${trn.withReferees ? 'AVEC ARBITRES' : 'SANS ARBITRE'}</button>
               </div>
+              <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div><div class="font-bold text-sm">Formule des rencontres</div><div class="text-xs text-slate-500">Chaque équipe se rencontre une ou deux fois</div></div>
+                <button onclick="toggleTrnHomeAndAway()" class="px-4 py-2 rounded-xl font-bold text-xs ${trn.homeAndAway ? 'bg-indigo-600 text-white' : 'bg-slate-300 text-slate-700'}">${trn.homeAndAway ? 'ALLER / RETOUR' : 'ALLER SIMPLE'}</button>
+              </div>
               <div class="space-y-2">${trn.teams.map((tm, idx) => `<div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200"><span class="w-7 h-7 rounded-lg shrink-0 border" style="background:${tm.color};border-color:${tm.border || tm.color}"></span><input type="text" value="${esc(tm.name)}" onchange="if(this.value.trim()){state.tournaments.find(x=>x.id==='${trn.id}').teams[${idx}].name=this.value.trim();saveState()}" class="flex-1 min-w-[120px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-bold" /><div class="flex flex-wrap items-center gap-1">${APP_CONFIG.jerseyColors.map(jc => `<button onclick="updateTeamColor(${idx},'${jc.hex}','${jc.text}','${jc.name}','${jc.border || jc.hex}')" title="${jc.name}" class="h-6 ${jc.name === 'Sans dossard' ? 'px-2 text-[10px] font-extrabold text-slate-800' : 'w-6'} rounded-full border border-slate-300" style="background:${jc.hex}">${jc.name === 'Sans dossard' ? 'Sans dossard' : ''}</button>`).join('')}</div></div>`).join('')}</div>
-              <button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));ui.trnTab='matches';render()" class="w-full py-3.5 rounded-2xl bg-blue-600 text-white font-black text-sm shadow">⚡ Générer les rotations (${(trn.teams.length * (trn.teams.length - 1)) / 2} matchs)</button>
+              <button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));ui.trnTab='matches';render()" class="w-full py-3.5 rounded-2xl bg-blue-600 text-white font-black text-sm shadow">⚡ Générer les rotations (${((trn.teams.length * (trn.teams.length - 1)) / 2) * (trn.homeAndAway ? 2 : 1)} matchs)</button>
             </div>` : ''}
           ${ui.trnTab === 'matches' ? (trn.rounds.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center space-y-3 border"><p class="text-sm text-slate-600">Aucune rotation générée.</p><button onclick="generateTournamentRounds(state.tournaments.find(t=>t.id==='${trn.id}'));render()" class="px-5 py-3 rounded-xl bg-blue-600 text-white font-bold text-sm">Générer maintenant</button></div>` : `<div class="space-y-3">${trn.rounds.map((r, rIdx) => `<div class="bg-white rounded-2xl p-3 shadow-sm border space-y-2.5"><div class="flex items-center justify-between"><span class="text-xs font-black uppercase text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">Rotation ${r.number}</span><span class="text-[11px] text-slate-400">${r.matches.length} terrain(s)</span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${r.matches.map((m, mIdx) => {
             const t1 = trn.teams.find(t => t.id === m.t1) || { name: '?', color: '#94a3b8', text: '#fff' }, t2 = trn.teams.find(t => t.id === m.t2) || { name: '?', color: '#94a3b8', text: '#fff' }, ref = m.refId ? trn.teams.find(t => t.id === m.refId) : null;
-            return `<div class="bg-slate-50 rounded-xl p-2.5 border space-y-2"><div class="flex items-center justify-between text-[11px] font-bold text-slate-500"><span>Terrain ${m.court}</span>${ref ? `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">📣 ${esc(ref.name)}</span>` : ''}</div><div class="grid grid-cols-11 items-center gap-1"><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t1.color};color:${t1.text};border-color:${t1.border || t1.color}">${esc(t1.name)}</div><div class="col-span-3 flex items-center justify-center gap-1"><input type="number" inputmode="numeric" placeholder="-" value="${m.s1 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},1,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /><span>:</span><input type="number" inputmode="numeric" placeholder="-" value="${m.s2 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},2,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /></div><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t2.color};color:${t2.text};border-color:${t2.border || t2.color}">${esc(t2.name)}</div></div></div>`;
+            return `<div class="bg-slate-50 rounded-xl p-2.5 border space-y-2"><div class="flex items-center justify-between text-[11px] font-bold text-slate-500"><div class="flex items-center gap-1.5"><span>Terrain ${m.court}</span>${m.phase ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black ${m.phase === 'Retour' ? 'bg-indigo-100 text-indigo-800' : 'bg-sky-100 text-sky-800'}">${m.phase}</span>` : ''}</div>${ref ? `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">📣 ${esc(ref.name)}</span>` : ''}</div><div class="grid grid-cols-11 items-center gap-1"><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t1.color};color:${t1.text};border-color:${t1.border || t1.color}">${esc(t1.name)}</div><div class="col-span-3 flex items-center justify-center gap-1"><input type="number" inputmode="numeric" placeholder="-" value="${m.s1 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},1,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /><span>:</span><input type="number" inputmode="numeric" placeholder="-" value="${m.s2 ?? ''}" onchange="setMatchScore(${rIdx},${mIdx},2,this.value)" class="w-11 h-10 text-center font-black bg-white border border-slate-300 rounded-xl" /></div><div class="col-span-4 px-2 py-2 rounded-xl font-extrabold text-xs text-center truncate border" style="background:${t2.color};color:${t2.text};border-color:${t2.border || t2.color}">${esc(t2.name)}</div></div></div>`;
           }).join('')}</div></div>`).join('')}</div>`) : ''}
           ${ui.trnTab === 'standings' ? `<div class="bg-white rounded-2xl shadow-sm border overflow-hidden"><div class="p-3 bg-slate-50 border-b text-xs font-bold text-slate-600">V = 3 pts · N = 2 pts · D = 1 pt</div><table class="w-full text-xs"><thead class="bg-slate-100 text-slate-600 font-bold"><tr><th class="py-2.5 px-3 text-left">#</th><th class="py-2.5 px-2 text-left">Équipe</th><th class="py-2.5 px-2 text-center">Pts</th><th class="py-2.5 px-2 text-center">J</th><th class="py-2.5 px-2 text-center">V/N/D</th><th class="py-2.5 px-2 text-center">Diff</th><th class="py-2.5 px-2 text-center">Arb</th></tr></thead><tbody class="divide-y divide-slate-100">${standings.map((s, idx) => `<tr class="${idx === 0 ? 'bg-amber-50/50' : ''}"><td class="py-3 px-3 font-black">${idx + 1}</td><td class="py-3 px-2 font-bold flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-full border" style="background:${s.team.color};border-color:${s.team.border || s.team.color}"></span>${esc(s.team.name)}</td><td class="py-3 px-2 text-center font-black text-sm text-blue-600">${s.pts}</td><td class="py-3 px-2 text-center">${s.j}</td><td class="py-3 px-2 text-center">${s.v}/${s.n}/${s.d}</td><td class="py-3 px-2 text-center font-semibold">${s.diff > 0 ? '+' + s.diff : s.diff}</td><td class="py-3 px-2 text-center text-slate-500">${s.refs}</td></tr>`).join('')}</tbody></table></div>` : ''}
         </main>`;
@@ -704,7 +727,7 @@
             <div class="flex flex-wrap gap-1.5">
               <button onclick="addGradeColumn()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Colonne Note</button>
               <button onclick="ui.addCustomColModal=true;render()" class="px-2.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold">+ Colonne libre</button>
-              <button onclick="ui.importEvalModal=true;render()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold">🎯 Grille critériée</button>
+              <button onclick="ui.importEvalModal=true;ui.importEvalFolderNav=null;ui.importEvalSearch='';render()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold">🎯 Grille critériée</button>
               ${evalCols.length ? `<button onclick="launchStudentTabletEvalFromClass()" class="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Mode Élève</button>` : ''}
               <button onclick="exportClassCSV()" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold">Export CSV</button>
             </div>
@@ -955,7 +978,153 @@ if (ui.clsTab === 'groups' && gcfg) {
       }
 
       if (ui.importEvalModal && folder) {
-        html += renderModalShell({ title: 'Importer grille critériée', onClose: 'ui.importEvalModal=false;render()', flexCol: true, bodyHTML: state.evaluations.length === 0 ? `<div class="text-xs text-slate-500 text-center py-6">Aucune grille d'évaluation créée. Crée-en une dans le module <strong>Evaluations</strong>.</div>` : `<div data-scroll-id="import-eval-list" class="flex-1 overflow-y-auto space-y-2">${state.evaluations.map(ev => `<div class="p-3 rounded-xl border bg-slate-50 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="font-extrabold text-sm break-words">${esc(ev.title)}</div><div class="text-xs text-slate-500">${ev.categories.length} critères · /${ev.maxScore}</div></div><div class="flex gap-1.5 shrink-0"><button onclick="importEvalIntoFolder('${cls.id}','${folder.id}','${ev.id}');ui.importEvalModal=false;render()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-bold">Importer</button><button onclick="ui.importEvalModal=false;launchStudentTabletEvalFromClass('${ev.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">📱 Élève</button></div></div>`).join('')}</div>` });
+        const curImportFld = ui.importEvalFolderNav || null;
+        const importSearchQ = (ui.importEvalSearch || '').trim().toLowerCase();
+
+        const getEvalFolderPath = (fId) => {
+          if (!fId) return 'Racine';
+          const parts = [];
+          let walk = fId;
+          while (walk) {
+            const f = state.evalFolders.find(x => x.id === walk);
+            if (!f) break;
+            parts.unshift(f.name);
+            walk = f.parentId || null;
+          }
+          return parts.length ? parts.join(' › ') : 'Racine';
+        };
+
+        const countEvalsInBranch = (fId) => {
+          let total = state.evaluations.filter(e => (e.folderId || null) === fId).length;
+          state.evalFolders.filter(f => (f.parentId || null) === fId).forEach(sub => {
+            total += countEvalsInBranch(sub.id);
+          });
+          return total;
+        };
+
+        const buildImportEvalTreeHTML = (parentId = null, depth = 0) => {
+          const children = state.evalFolders
+            .filter(f => (f.parentId || null) === parentId)
+            .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+          if (!children.length) return '';
+          return children.map(f => {
+            const active = !importSearchQ && curImportFld === f.id;
+            const cnt = countEvalsInBranch(f.id);
+            return `
+              <div class="space-y-0.5">
+                <button type="button" onclick="ui.importEvalFolderNav='${f.id}';ui.importEvalSearch='';render()" style="padding-left:${depth * 12 + 8}px" class="w-full pr-2 py-1.5 rounded-xl flex items-center justify-between gap-1.5 text-left text-xs transition ${active ? 'bg-amber-500 text-white font-black shadow-sm' : 'hover:bg-slate-100 text-slate-700 font-bold'}">
+                  <span class="flex items-center gap-1 min-w-0 flex-1">
+                    <span class="shrink-0">${depth > 0 ? '↳ 📂' : '📂'}</span>
+                    <span class="truncate">${esc(f.name)}</span>
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.2 rounded-full shrink-0 ${active ? 'bg-black/20 text-white' : 'bg-slate-200 text-slate-600'}">${cnt}</span>
+                </button>
+                ${buildImportEvalTreeHTML(f.id, depth + 1)}
+              </div>`;
+          }).join('');
+        };
+
+        const importBreadcrumb = [];
+        let walkFld = curImportFld;
+        while (walkFld) {
+          const f = state.evalFolders.find(x => x.id === walkFld);
+          if (f) { importBreadcrumb.unshift(f); walkFld = f.parentId || null; }
+          else break;
+        }
+        const parentOfCurFld = curImportFld ? (state.evalFolders.find(x => x.id === curImportFld)?.parentId || null) : null;
+
+        const subFoldersHere = state.evalFolders
+          .filter(f => (f.parentId || null) === curImportFld)
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+
+        const matchingEvals = importSearchQ
+          ? state.evaluations.filter(ev =>
+              (ev.title || '').toLowerCase().includes(importSearchQ) ||
+              getEvalFolderPath(ev.folderId || null).toLowerCase().includes(importSearchQ) ||
+              (ev.categories || []).some(c => (c.name || '').toLowerCase().includes(importSearchQ))
+            )
+          : state.evaluations.filter(ev => (ev.folderId || null) === curImportFld);
+
+        const renderImportEvalCard = (ev, showPath = false) => {
+          const alreadyInCol = folder.columns.some(c => c.type === 'eval' && c.evalId === ev.id);
+          return `
+            <div class="p-3 rounded-xl border ${alreadyInCol ? 'bg-emerald-50/60 border-emerald-200' : 'bg-slate-50 border-slate-200'} flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="font-extrabold text-sm break-words leading-snug">${esc(ev.title)}</div>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-0.5">
+                  <span>${ev.categories.length} critère(s) · /${ev.maxScore}</span>
+                  ${showPath ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">📂 ${esc(getEvalFolderPath(ev.folderId || null))}</span>` : ''}
+                  ${alreadyInCol ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold text-[10px]">✓ Déjà ajoutée</span>` : ''}
+                </div>
+              </div>
+              <div class="flex gap-1.5 shrink-0">
+                <button type="button" onclick="importEvalIntoFolder('${cls.id}','${folder.id}','${ev.id}');ui.importEvalModal=false;ui.importEvalSearch='';render()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">Importer</button>
+                <button type="button" onclick="ui.importEvalModal=false;ui.importEvalSearch='';launchStudentTabletEvalFromClass('${ev.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">📱 Élève</button>
+              </div>
+            </div>`;
+        };
+
+        const rootEvalCount = state.evaluations.filter(e => !e.folderId).length;
+        const hasFolders = state.evalFolders.length > 0;
+
+        html += renderModalShell({
+          title: '🎯 Importer une grille critériée',
+          subtitle: `Destination : ${esc(cls.name)} — ${esc(folder.name)}`,
+          onClose: 'ui.importEvalModal=false;ui.importEvalSearch=\'\';render()',
+          maxWidth: hasFolders ? 'max-w-3xl' : 'max-w-lg',
+          flexCol: true,
+          bodyHTML: state.evaluations.length === 0
+            ? `<div class="text-xs text-slate-500 text-center py-6">Aucune grille d'évaluation créée. Crée-en une dans le module <strong>Evaluations</strong>.</div>`
+            : `
+              <div class="flex items-center gap-1.5 shrink-0">
+                <div class="relative flex-1">
+                  <input type="text" id="import-eval-search-input" value="${esc(ui.importEvalSearch || '')}" oninput="ui.importEvalSearch=this.value;render()" placeholder="🔍 Rechercher une évaluation, un dossier ou un critère..." class="w-full pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-amber-500 outline-none text-xs font-bold" />
+                  ${importSearchQ ? `<button type="button" onclick="ui.importEvalSearch='';render()" title="Effacer la recherche" class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 text-slate-700 font-black text-[10px] flex items-center justify-center">✕</button>` : ''}
+                </div>
+              </div>
+              <div class="flex-1 min-h-0 grid grid-cols-1 ${hasFolders ? 'md:grid-cols-12' : ''} gap-2.5 overflow-hidden">
+                ${hasFolders ? `
+                  <aside data-scroll-id="import-eval-tree" class="md:col-span-5 border rounded-xl p-2 bg-slate-50/70 overflow-y-auto max-h-[28vh] md:max-h-full space-y-1">
+                    <div class="text-[10px] font-black uppercase tracking-wider text-slate-500 px-1.5 pb-1 border-b">🌳 Arborescence</div>
+                    <button type="button" onclick="ui.importEvalFolderNav=null;ui.importEvalSearch='';render()" class="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-xs ${!importSearchQ && !curImportFld ? 'bg-slate-900 text-white font-black' : 'hover:bg-slate-100 text-slate-700 font-bold'}">
+                      <span>📁 Racine</span>
+                      <span class="text-[10px] px-1.5 rounded-full ${!importSearchQ && !curImportFld ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'}">${rootEvalCount}</span>
+                    </button>
+                    ${buildImportEvalTreeHTML(null, 0)}
+                  </aside>` : ''}
+                <div data-scroll-id="import-eval-list" class="${hasFolders ? 'md:col-span-7' : ''} overflow-y-auto space-y-2 pr-0.5">
+                  ${importSearchQ ? `
+                    <div class="text-[11px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+                      🔎 ${matchingEvals.length} résultat(s) pour « ${esc(ui.importEvalSearch.trim())} »
+                    </div>
+                    ${matchingEvals.length === 0
+                      ? `<div class="text-xs text-slate-400 text-center py-8 border border-dashed rounded-xl">Aucune évaluation ne correspond à ta recherche.</div>`
+                      : matchingEvals.map(ev => renderImportEvalCard(ev, true)).join('')}` : `
+                    ${hasFolders ? `
+                      <div class="bg-slate-100 rounded-xl p-2 flex flex-wrap items-center justify-between gap-1 text-xs font-bold">
+                        <div class="flex items-center gap-1 flex-wrap">
+                          <button type="button" onclick="ui.importEvalFolderNav=null;render()" class="px-2 py-0.5 rounded-lg ${!curImportFld ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border'}">📁 Racine</button>
+                          ${importBreadcrumb.map(b => `<span class="text-slate-400">›</span><button type="button" onclick="ui.importEvalFolderNav='${b.id}';render()" class="px-2 py-0.5 rounded-lg ${curImportFld === b.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border'}">${esc(b.name)}</button>`).join('')}
+                        </div>
+                        ${curImportFld ? `<button type="button" onclick="ui.importEvalFolderNav=${parentOfCurFld ? `'${parentOfCurFld}'` : 'null'};render()" class="px-2 py-0.5 rounded-lg bg-white border text-[11px] font-extrabold text-slate-700">↑ Parent</button>` : ''}
+                      </div>` : ''}
+                    ${subFoldersHere.length ? `
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        ${subFoldersHere.map(sf => `
+                          <button type="button" onclick="ui.importEvalFolderNav='${sf.id}';render()" class="p-2.5 rounded-xl border bg-amber-50/50 hover:bg-amber-100/60 border-amber-200 flex items-center justify-between gap-2 text-left">
+                            <span class="flex items-center gap-2 min-w-0">
+                              <span class="text-lg shrink-0">📂</span>
+                              <span class="font-extrabold text-xs text-slate-800 truncate">${esc(sf.name)}</span>
+                            </span>
+                            <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-white border text-slate-600 shrink-0">${countEvalsInBranch(sf.id)}</span>
+                          </button>`).join('')}
+                      </div>` : ''}
+                    ${matchingEvals.length === 0 && !subFoldersHere.length
+                      ? `<div class="text-xs text-slate-400 text-center py-8 border border-dashed rounded-xl">Ce dossier est vide.</div>`
+                      : matchingEvals.map(ev => renderImportEvalCard(ev, false)).join('')}`}
+                </div>
+              </div>`
+        });
       }
 
       if (ui.evalGraderModal && folder) {
@@ -1364,10 +1533,21 @@ function renderSync() {
     function render(resetScroll = false) {
       const root = $('app');
       if (!root) return;
+     const activeEl = document.activeElement;
+      const focusSnap = (activeEl && activeEl.id && ['INPUT', 'TEXTAREA'].includes(activeEl.tagName))
+        ? { id: activeEl.id, start: activeEl.selectionStart, end: activeEl.selectionEnd }
+        : null;
       const scrollSnap = resetScroll ? null : captureScrollPositions();
       document.body.classList.toggle('view-subpage', ui.view !== 'home');
       const mod = MODULES.find(m => m.id === ui.view);
       root.innerHTML = renderTopBar() + (ui.view === 'sync' ? renderSync() : (mod ? mod.render() : renderHome())) + renderSyncConflictModal();
+      if (focusSnap) {
+        const elToFocus = $(focusSnap.id);
+        if (elToFocus) {
+          elToFocus.focus();
+          try { elToFocus.setSelectionRange(focusSnap.start, focusSnap.end); } catch (e) {}
+        }
+      }
       if (ui.view === 'aleatoire' && ui.rndMode === 'wheel') drawWheelCanvas();
       if (ui.view === 'plaquette') drawCoachCanvas();
       if (scrollSnap) {
@@ -1898,7 +2078,7 @@ function renderSync() {
     function createTournament() {
       const name = prompt('Nom du tournoi :', 'Tournoi EPS');
       if (!name?.trim()) return;
-      const t = { id: 'trn_' + uid(), name: name.trim(), courts: 2, withReferees: true, teams: [0, 1, 2, 3].map(i => ({ id: 'tm_' + uid(), name: APP_CONFIG.jerseyColors[i].name, color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text, border: APP_CONFIG.jerseyColors[i].border || APP_CONFIG.jerseyColors[i].hex })), rounds: [] };
+      const t = { id: 'trn_' + uid(), name: name.trim(), courts: 2, withReferees: true, homeAndAway: false, teams: [0, 1, 2, 3].map(i => ({ id: 'tm_' + uid(), name: APP_CONFIG.jerseyColors[i].name, color: APP_CONFIG.jerseyColors[i].hex, text: APP_CONFIG.jerseyColors[i].text, border: APP_CONFIG.jerseyColors[i].border || APP_CONFIG.jerseyColors[i].hex })), rounds: [] };
       generateTournamentRounds(t); state.tournaments.push(t); state.activeTournamentId = t.id; ui.trnTab = 'config'; saveState(); render();
     }
     function changeTeamCount(d) {
@@ -1910,6 +2090,7 @@ function renderSync() {
     }
     function setCourts(c) { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.courts = c; generateTournamentRounds(t); render(); } }
     function toggleTrnRef() { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.withReferees = !t.withReferees; generateTournamentRounds(t); render(); } }
+    function toggleTrnHomeAndAway() { const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (t) { t.homeAndAway = !t.homeAndAway; generateTournamentRounds(t); render(); } }
     function updateTeamColor(i, h, tx, nm, bd) {
       const t = state.tournaments.find(x => x.id === state.activeTournamentId); if (!t) return;
       if (nm && APP_CONFIG.jerseyColors.some(j => j.name === t.teams[i].name)) t.teams[i].name = nm;
@@ -3176,4 +3357,4 @@ function renderSync() {
     if (state.syncCode) setTimeout(() => syncManager.init(state.syncCode), 400);
   </script>
 </body>
-</html>
+<!-- </html> -->
