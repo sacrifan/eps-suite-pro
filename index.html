@@ -16,6 +16,7 @@
   <style>
     * { -webkit-tap-highlight-color: transparent; }
     button, input, select, textarea, label, [onclick] { touch-action: manipulation; }
+    input, textarea, select { -webkit-user-select: text; user-select: text; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: #e6eef6 url('fond-v2.jpg') center/cover no-repeat;
@@ -158,6 +159,7 @@
       { id: 'agenda', title: 'Agenda & PP', topTitle: 'AGENDA & PP', icon: '📅', sub: 'Emploi de temps, calendrier, évènements', color: 'from-slate-700/90 to-slate-900/90', backupKeys: ['agendaCategories', 'agendaEvents'], badge: () => `${state.agendaEvents.filter(e => e.date === todayISO()).length} aujourd'hui`, render: () => renderAgenda() },
       { id: 'plaquette', title: 'Plaquette Coach', topTitle: 'PLAQUETTE COACH', icon: '🖊️', sub: 'Outil Coaching', color: 'from-lime-600/90 to-green-700/90', backupKeys: ['coachBoard'], badge: () => (APP_CONFIG.sports.find(s => s.id === state.coachBoard.sport) || APP_CONFIG.sports[0]).label, render: () => renderPlaquetteCoach() },
       { id: 'ressources', title: 'Ressources', topTitle: 'RESSOURCES PÉDAGOGIQUES', icon: '🗂️', sub: 'Audio, vidéo, images, fiches et dossiers', color: 'from-fuchsia-600/90 to-purple-800/90', backupKeys: ['resourceFolders', 'resources'], badge: () => `${state.resources.length} fichier(s)`, render: () => renderRessources() },
+      { id: 'scoreboard', title: 'Table de marque', topTitle: 'TABLE DE MARQUE', icon: '📟', sub: 'Scorekeepers digital : périodes, chrono et score', color: 'from-red-600/90 to-blue-700/90', backupKeys: ['scoreboard'], badge: () => `P${state.scoreboard?.currentPeriod || 1}/${state.scoreboard?.totalPeriods || 2} · ${state.scoreboard?.redScore || 0}-${state.scoreboard?.blueScore || 0}`, render: () => renderTableDeMarque() },
       { id: 'reglages', title: 'Réglages', topTitle: 'RÉGLAGES & SAUVEGARDES', icon: '⚙️', sub: "Paramètres de l'application", color: 'from-zinc-700/90 to-neutral-900/90', backupKeys: null, badge: () => `${getInternalBackups().length} sauv.`, render: () => renderReglages() }
     ];
 
@@ -193,7 +195,7 @@
 
     function defaultState() {
       return {
-        updatedAt: 0, syncCode: '',
+        updatedAt: 0, syncCode: '', atpPinCode: '', atpScoresLocked: false,
         appOrder: MODULES.map(m => m.id),
         backupSchedule: { frequency: 'daily', maxSnapshots: 8, lastAutoBackupAt: 0 },
         coachBoard: defaultCoachBoard(),
@@ -204,7 +206,8 @@
         timers: [{ id: 'tm1', label: 'Chrono 1', mode: 'chrono', color: '#3b82f6', durationMs: 60000, elapsedMs: 0, running: false, startedAt: null, laps: [], alerted: false }],
         randomLists: [], activeRandomListId: '',
         agendaCategories: defaultAgendaCategories(), agendaEvents: [],
-        resourceFolders: [], resources: []
+        resourceFolders: [], resources: [],
+        scoreboard: defaultScoreboard()
       };
     }
 
@@ -215,6 +218,7 @@
       validIds.forEach(id => { if (!s.appOrder.includes(id)) s.appOrder.push(id); });
 
       ['tournaments', 'classes', 'evalFolders', 'evaluations', 'atpTournaments', 'randomLists', 'agendaEvents', 'resourceFolders', 'resources'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
+      s.scoreboard = { ...defaultScoreboard(), ...(s.scoreboard || {}) };
       if (!Array.isArray(s.timers) || !s.timers.length) s.timers = base.timers;
       if (!Array.isArray(s.agendaCategories) || !s.agendaCategories.length) s.agendaCategories = defaultAgendaCategories();
       s.agendaCategories.forEach(c => { if (!Array.isArray(c.presets)) c.presets = [c.name]; });
@@ -258,7 +262,7 @@
       trnTab: 'matches',
       clsTab: 'grades', clsSortBy: 'lastName', clsCompact: false, activeFolderId: null,
       selectedStudentModal: null, evalGraderModal: null, importEvalModal: false, importEvalFolderNav: null, importEvalSearch: '', addDispModal: false,
-      addCustomColModal: false, customIconPicker: null, excelImportPreview: null,
+      addCustomColModal: false, customColTitle: '', customIconPicker: null, excelImportPreview: null,
       copyColModal: null,
       evalFolderNav: null, editingEvalId: null, previewEvalId: null, moveEvalTarget: null, evalReturnContext: null,
       atpTab: 'ranking', atpQuickClassId: '', atpRefModal: false, atpRefId: '', atpWinnerId: '', atpLoserId: '', atpTargetHints: null,
@@ -726,12 +730,10 @@
         const namePx = getFolderColWidth(folder, '__name__', defaultNamePx), pad = compact ? 'py-1 px-1.5' : 'py-1.5 px-2';
         let lastGrpKey = undefined;
         html += `
-          <div class="flex flex-wrap items-center justify-between gap-1.5">
-            <div class="flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap gap-1.5">
               <button onclick="addGradeColumn()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Colonne Note</button>
-              <button onclick="ui.addCustomColModal=true;render()" class="px-2.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold">+ Colonne libre</button>
+              <button onclick="openAddCustomColModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold">+ Colonne libre</button>
               <button onclick="ui.importEvalModal=true;ui.importEvalFolderNav=null;ui.importEvalSearch='';render()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold">🎯 Grille critériée</button>
-              ${evalCols.length ? `<button onclick="launchStudentTabletEvalFromClass()" class="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">📱 Mode Élève</button>` : ''}
               <button onclick="exportClassCSV()" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold">Export CSV</button>
             </div>
             ${sortBar}
@@ -964,7 +966,14 @@ if (ui.clsTab === 'groups' && gcfg) {
       }
 
       if (ui.addCustomColModal && folder) {
-        html += renderModalShell({ title: '➕ Nouvelle colonne libre', onClose: 'ui.addCustomColModal=false;render()', bodyHTML: `<p class="text-xs text-slate-600">Saisis librement dans chaque cellule des <strong>icônes</strong> (😀), du <strong>texte</strong> ou des <strong>chiffres</strong>.</p><input type="text" id="custom-col-title" placeholder="Titre (ex: Rôle, Tenue, Comportement...)" class="w-full p-2.5 rounded-xl border bg-slate-50 font-bold text-sm" /><button onclick="confirmAddCustomColumn()" class="w-full py-3 rounded-xl bg-sky-600 text-white font-black text-sm">Créer la colonne libre</button>` });
+        html += renderModalShell({
+          title: '➕ Nouvelle colonne libre',
+          onClose: 'ui.addCustomColModal=false;ui.customColTitle=\'\';render()',
+          bodyHTML: `
+            <p class="text-xs text-slate-600">Saisis librement dans chaque cellule des <strong>icônes</strong> (😀), du <strong>texte</strong> ou des <strong>chiffres</strong>.</p>
+            <input type="text" id="custom-col-title" value="${esc(ui.customColTitle || '')}" oninput="ui.customColTitle=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmAddCustomColumn();}" placeholder="Titre (ex: Rôle, Tenue, Comportement...)" class="w-full p-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 outline-none font-bold text-sm" />
+            <button type="button" onclick="confirmAddCustomColumn()" class="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-sm">Créer la colonne libre</button>`
+        });
       }
       if (ui.customIconPicker && folder) {
         const { colId, studentId } = ui.customIconPicker, st = cls.students.find(s => s.id === studentId), col = folder.columns.find(c => c.id === colId), curVal = col?.values?.[studentId] ?? '';
@@ -1248,7 +1257,7 @@ if (ui.clsTab === 'groups' && gcfg) {
 
       return renderModalShell({
         title: setup.mode === 'launch' ? '📊 Classement initial & Points de départ' : '📊 Réorganiser le classement initial',
-        subtitle: 'Glisse les élèves à la main (⋮⋮) ou utilise ↑/↓. Le dernier démarre à 50 pts (+5 pts/rang).',
+        subtitle: 'Fais défiler la liste sur les noms. Glisse la poignée (⋮⋮) à droite ou utilise ↑/↓ pour placer.',
         onClose: 'ui.atpSetupModal=null;render()', maxWidth: 'max-w-xl', flexCol: true,
         bodyHTML: `
           <div class="bg-slate-50 p-2.5 rounded-xl border flex flex-wrap items-center gap-1.5 text-xs shrink-0">
@@ -1257,10 +1266,10 @@ if (ui.clsTab === 'groups' && gcfg) {
             <button type="button" onclick="sortAtpSetupItems('reverse')" class="px-2.5 py-1 rounded-lg bg-white border font-bold hover:bg-slate-100">⇅ Inverser</button>
             ${cls && gradeCols.length ? `<select onchange="if(this.value){sortAtpSetupItems('grade',this.value);this.value='';}" class="bg-purple-50 text-purple-900 border border-purple-200 rounded-lg px-2 py-1 font-extrabold cursor-pointer"><option value="">📈 Trier selon une note...</option>${gradeCols.map(gc => `<option value="${gc.id}">${esc(gc.label)}</option>`).join('')}</select>` : ''}
           </div>
-          <div data-scroll-id="atp-setup-list" class="flex-1 overflow-y-auto border rounded-xl divide-y divide-slate-100 bg-white">
+          <div data-scroll-id="atp-setup-list" class="flex-1 overflow-y-auto overscroll-contain border rounded-xl divide-y divide-slate-100 bg-white" style="-webkit-overflow-scrolling: touch;">
             ${setup.items.map((it, idx) => {
               const pts = computeAtpInitialPoints(idx, total);
-              return `<div data-atp-idx="${idx}" draggable="true" ondragstart="atpSetupDnd.dragStart(event,${idx})" ondragover="atpSetupDnd.dragOver(event,${idx})" ondragleave="atpSetupDnd.dragLeave(event)" ondrop="atpSetupDnd.drop(event,${idx})" ondragend="atpSetupDnd.clear()" ontouchstart="atpSetupDnd.touchStart(event,${idx},'${esc(it.firstName)}')" class="px-3 py-2 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing ${idx === 0 ? 'bg-amber-50/60' : 'bg-white'}"><div class="flex items-center gap-2 min-w-0"><span class="text-slate-400 font-black text-sm px-0.5 shrink-0 select-none">⋮⋮</span><span class="w-7 h-7 rounded-lg ${idx === 0 ? 'bg-amber-400 text-slate-950' : idx === total - 1 ? 'bg-slate-200 text-slate-700' : 'bg-purple-100 text-purple-900'} font-black text-xs flex items-center justify-center shrink-0">#${idx + 1}</span><span class="font-extrabold text-sm truncate">${esc(it.firstName)}</span></div><div class="flex items-center gap-1.5 shrink-0"><span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-black text-xs">${pts} pts</span><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},-1))render()" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↑</button><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},1))render()" ${idx === total - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↓</button></div></div>`;
+              return `<div data-atp-idx="${idx}" draggable="true" ondragstart="atpSetupDnd.dragStart(event,${idx})" ondragover="atpSetupDnd.dragOver(event,${idx})" ondragleave="atpSetupDnd.dragLeave(event)" ondrop="atpSetupDnd.drop(event,${idx})" ondragend="atpSetupDnd.clear()" class="px-3 py-2 flex items-center justify-between gap-2 ${idx === 0 ? 'bg-amber-50/60' : 'bg-white'}"><div class="flex items-center gap-2 min-w-0 flex-1"><span class="w-7 h-7 rounded-lg ${idx === 0 ? 'bg-amber-400 text-slate-950' : idx === total - 1 ? 'bg-slate-200 text-slate-700' : 'bg-purple-100 text-purple-900'} font-black text-xs flex items-center justify-center shrink-0">#${idx + 1}</span><span class="font-extrabold text-sm truncate">${esc(it.firstName)}</span></div><div class="flex items-center gap-1.5 shrink-0"><span class="px-2 py-1 rounded-lg bg-slate-900 text-white font-black text-xs">${pts} pts</span><span ontouchstart="atpSetupDnd.touchStart(event,${idx},'${esc(it.firstName)}')" title="Maintenir et glisser pour déplacer" class="w-9 h-8 rounded-lg bg-purple-100 active:bg-purple-300 text-purple-900 border border-purple-300 font-black text-sm flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none">⋮⋮</span><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},-1))render()" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↑</button><button type="button" onclick="if(moveArrayItem(ui.atpSetupModal.items,${idx},1))render()" ${idx === total - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 disabled:opacity-30 font-black text-xs">↓</button></div></div>`;
             }).join('')}
           </div>
           <div class="flex gap-2 shrink-0 pt-1">
@@ -1326,14 +1335,18 @@ if (ui.clsTab === 'groups' && gcfg) {
           </div>
           ${ui.atpTab === 'ranking' ? (atp.players.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun joueur dans ce circuit. Importe une classe ou ajoute des joueurs dans <strong>⚙️ Barème</strong>.</div>` : `
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border shadow-sm text-xs">
-              <span class="text-slate-500 font-semibold">Touche le score d'un élève pour le modifier manuellement</span>
-              <button onclick="openAtpSetupForExisting('${atp.id}')" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-900 font-extrabold hover:bg-purple-200">📊 Classement initial (50 pts +5)</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="toggleAtpScoresLock()" class="px-3 py-1.5 rounded-lg font-black border shadow-sm transition ${state.atpScoresLocked ? 'bg-amber-400 text-slate-950 border-amber-500' : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'}">${state.atpScoresLocked ? '🔒 Points verrouillés' : '🔓 Verrouiller points'}</button>
+                ${!state.atpScoresLocked && state.atpPinCode ? `<button type="button" onclick="changeAtpPinCode()" title="Modifier le code d'accès" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-200">🔑 Code</button>` : ''}
+                <span class="text-slate-500 font-semibold hidden sm:inline">${state.atpScoresLocked ? 'Modification manuelle bloquée' : 'Touche un score pour le modifier'}</span>
+              </div>
+              ${!state.atpScoresLocked ? `<button onclick="openAtpSetupForExisting('${atp.id}')" class="px-3 py-1.5 rounded-lg bg-purple-100 text-purple-900 font-extrabold hover:bg-purple-200">📊 Classement initial (50 pts +5)</button>` : ''}
             </div>
             <div class="bg-white rounded-2xl shadow-sm border overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-100">${atp.players.map((p, idx) => {
             const rank = idx + 1, diff = p.prevRank ? p.prevRank - rank : 0, targets = getChallengeablePlayers(atp, p.id);
-            return `<div class="p-3 bg-white flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-xl ${rank === 1 ? 'bg-amber-400' : rank === 2 ? 'bg-slate-300' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-100'} font-black text-sm flex items-center justify-center shrink-0">${rank}</div><div class="truncate"><div class="font-extrabold text-sm truncate">${esc(getAtpPlayerDisplayName(atp, p))} ${diff > 0 ? `<span class="text-[10px] text-emerald-600">▲${diff}</span>` : diff < 0 ? `<span class="text-[10px] text-rose-500">▼${Math.abs(diff)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${p.wins}V · ${p.losses}D · ${p.refs} arb.</div></div></div><div class="flex items-center gap-1.5 shrink-0">${targets.length ? `<button onclick="ui.atpTargetHints='${p.id}';render()" class="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-bold">Défis (${targets.length})</button>` : ''}<button type="button" onclick="ui.atpEditScorePlayerId='${p.id}';render()" title="Modifier le score manuellement" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-purple-700 active:scale-95 text-white font-black text-sm flex items-center gap-1.5 transition"><span>${p.points} pts</span><span class="text-[10px] opacity-75">✎</span></button></div></div>`;
+            return `<div class="p-3 bg-white flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-xl ${rank === 1 ? 'bg-amber-400' : rank === 2 ? 'bg-slate-300' : rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-100'} font-black text-sm flex items-center justify-center shrink-0">${rank}</div><div class="truncate"><div class="font-extrabold text-sm truncate">${esc(getAtpPlayerDisplayName(atp, p))} ${diff > 0 ? `<span class="text-[10px] text-emerald-600">▲${diff}</span>` : diff < 0 ? `<span class="text-[10px] text-rose-500">▼${Math.abs(diff)}</span>` : ''}</div><div class="text-[11px] text-slate-500">${p.wins}V · ${p.losses}D · ${p.refs} arb.</div></div></div><div class="flex items-center gap-1.5 shrink-0">${targets.length ? `<button onclick="ui.atpTargetHints='${p.id}';render()" class="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-bold">Défis (${targets.length})</button>` : ''}${state.atpScoresLocked ? `<span title="Points verrouillés par le professeur" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white font-black text-sm flex items-center gap-1.5 opacity-90"><span>${p.points} pts</span><span class="text-[10px] opacity-70">🔒</span></span>` : `<button type="button" onclick="ui.atpEditScorePlayerId='${p.id}';render()" title="Modifier le score manuellement" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-purple-700 active:scale-95 text-white font-black text-sm flex items-center gap-1.5 transition"><span>${p.points} pts</span><span class="text-[10px] opacity-75">✎</span></button>`}</div></div>`;
           }).join('')}</div>`) : ''}
-          ${ui.atpTab === 'config' ? `<div class="bg-white rounded-2xl p-4 shadow-sm border space-y-4 text-xs"><div class="grid grid-cols-2 gap-2.5">${[1, 2, 3, 4, 5].map(g => `<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire +${g} place(s)</span><input type="number" value="${atp.config.winDiff[g]}" onchange="getActiveAtp().config.winDiff[${g}]=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div>`).join('')}<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire favori</span><input type="number" value="${atp.config.winDiff.lower}" onchange="getActiveAtp().config.winDiff.lower=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défieur</span><input type="number" value="${atp.config.lossChallenger}" onchange="getActiveAtp().config.lossChallenger=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défié</span><input type="number" value="${atp.config.lossChallenged}" onchange="getActiveAtp().config.lossChallenged=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex justify-between items-center col-span-2"><span class="font-extrabold text-amber-900">📣 Prime arbitre</span><input type="number" value="${atp.config.refereePoints}" onchange="getActiveAtp().config.refereePoints=Number(this.value)||0;saveState()" class="w-16 text-center font-black p-1.5 rounded-lg bg-white border border-amber-300" /></div></div><div class="flex flex-wrap gap-2"><button onclick="addAtpPlayerManual()" class="flex-1 py-2.5 rounded-xl bg-slate-100 font-bold">+ Ajouter joueur</button><button onclick="openAtpSetupForExisting('${atp.id}')" class="py-2.5 px-3 rounded-xl bg-purple-100 text-purple-900 font-bold">📊 Classement initial</button><button onclick="resetAtpPoints()" class="py-2.5 px-3 rounded-xl bg-red-50 text-red-600 font-bold">RAZ 50 pts</button></div></div>` : ''}
+          ${ui.atpTab === 'config' ? `<div class="bg-white rounded-2xl p-4 shadow-sm border space-y-4 text-xs"><div class="grid grid-cols-2 gap-2.5">${[1, 2, 3, 4, 5].map(g => `<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire +${g} place(s)</span><input type="number" value="${atp.config.winDiff[g]}" onchange="getActiveAtp().config.winDiff[${g}]=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div>`).join('')}<div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Victoire défié</span><input type="number" value="${atp.config.winDiff.lower}" onchange="getActiveAtp().config.winDiff.lower=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défieur</span><input type="number" value="${atp.config.lossChallenger}" onchange="getActiveAtp().config.lossChallenger=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-slate-50 p-2.5 rounded-xl border flex justify-between items-center"><span class="font-bold">Défaite défié</span><input type="number" value="${atp.config.lossChallenged}" onchange="getActiveAtp().config.lossChallenged=Number(this.value)||0;saveState()" class="w-14 text-center font-black p-1.5 rounded-lg bg-white border" /></div><div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 flex justify-between items-center col-span-2"><span class="font-extrabold text-amber-900">📣 Prime arbitre</span><input type="number" value="${atp.config.refereePoints}" onchange="getActiveAtp().config.refereePoints=Number(this.value)||0;saveState()" class="w-16 text-center font-black p-1.5 rounded-lg bg-white border border-amber-300" /></div></div><div class="flex flex-wrap gap-2"><button onclick="addAtpPlayerManual()" class="flex-1 py-2.5 rounded-xl bg-slate-100 font-bold">+ Ajouter joueur</button><button onclick="openAtpSetupForExisting('${atp.id}')" class="py-2.5 px-3 rounded-xl bg-purple-100 text-purple-900 font-bold">📊 Classement initial</button><button onclick="resetAtpPoints()" class="py-2.5 px-3 rounded-xl bg-red-50 text-red-600 font-bold">RAZ 50 pts</button></div></div>` : ''}
           ${ui.atpTab === 'history' ? `<div class="space-y-2">${atp.matches.length === 0 ? `<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border">Aucun match arbitré pour le moment.</div>` : atp.matches.map((m, idx) => {
             const nameOf = (id, fallback) => { const obj = atp.players.find(p => p.id === id); return obj ? getAtpPlayerDisplayName(atp, obj) : extractFirstNameOnly(fallback); };
             return `<div class="bg-white rounded-2xl p-3 shadow-sm border flex items-center justify-between text-xs"><div><div class="font-extrabold">🏆 ${esc(nameOf(m.winnerId, m.winnerName))} (+${m.winPts}) bat ${esc(nameOf(m.loserId, m.loserName))} (+${m.lossPts})</div><div class="text-slate-500">📣 ${esc(nameOf(m.refId, m.refName))} (+${m.refPts}) · ${m.time}</div></div>${idx === 0 ? `<button onclick="undoLastAtpMatch()" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 font-bold">Annuler</button>` : ''}</div>`;
@@ -2194,11 +2207,28 @@ function renderSync() {
       ui.activeFolderId = targetFolder.id;
       saveState(); render();
     }
+    function openAddCustomColModal() {
+      ui.customColTitle = '';
+      ui.addCustomColModal = true;
+      render();
+      setTimeout(() => {
+        const inp = $('custom-col-title');
+        if (inp) { inp.focus(); inp.click(); }
+      }, 40);
+    }
     function confirmAddCustomColumn() {
-      const f = getActiveFolder(getActiveClass()), title = ($('custom-col-title')?.value || '').trim();
-      if (!f || !title) return alert('Indique un titre pour la colonne.');
+      const f = getActiveFolder(getActiveClass());
+      const title = ($('custom-col-title')?.value ?? ui.customColTitle ?? '').trim();
+      if (!f) return;
+      if (!title) {
+        alert('Indique un titre pour la colonne.');
+        setTimeout(() => $('custom-col-title')?.focus(), 30);
+        return;
+      }
       f.columns.push({ id: 'col_' + uid(), title, type: 'custom', values: {} });
-      ui.addCustomColModal = false; saveState(); render();
+      ui.customColTitle = '';
+      ui.addCustomColModal = false;
+      saveState(); render();
     }
     function setCustomColumnValue(colId, stId, val) {
       const col = getActiveFolder(getActiveClass())?.columns.find(c => c.id === colId); if (!col) return;
@@ -2575,6 +2605,7 @@ function renderSync() {
       render();
     }
     function openAtpSetupForExisting(atpId) {
+      if (state.atpScoresLocked) return alert('🔒 Les points sont verrouillés.');
       const atp = state.atpTournaments.find(t => t.id === atpId);
       if (!atp) return;
       sortAtpPlayers(atp);
@@ -2648,7 +2679,38 @@ function renderSync() {
       ui.atpTab = 'ranking';
       saveState(); render();
     }
+    function toggleAtpScoresLock() {
+      if (state.atpScoresLocked) {
+        const entered = prompt("Code d'accès professeur pour déverrouiller les points :");
+        if (entered === null) return;
+        if (entered.trim() !== String(state.atpPinCode || '')) {
+          alert('❌ Code d\'accès incorrect.');
+          return;
+        }
+        state.atpScoresLocked = false;
+        saveState(); render();
+      } else {
+        if (!state.atpPinCode) {
+          const newPin = prompt("Définis un code d'accès pour verrouiller les points (ex: 1234) :");
+          if (!newPin || !newPin.trim()) return;
+          state.atpPinCode = newPin.trim();
+        }
+        state.atpScoresLocked = true;
+        ui.atpEditScorePlayerId = null;
+        saveState(); render();
+      }
+    }
+    function changeAtpPinCode() {
+      if (state.atpScoresLocked) return;
+      const newPin = prompt("Nouveau code d'accès (actuel : " + (state.atpPinCode || 'aucun') + ") :", state.atpPinCode || '');
+      if (newPin && newPin.trim()) {
+        state.atpPinCode = newPin.trim();
+        saveState(); render();
+        alert('✅ Code d\'accès mis à jour.');
+      }
+    }
     function saveAtpManualScore(playerId) {
+      if (state.atpScoresLocked) return;
       const atp = getActiveAtp();
       if (!atp) return;
       const p = atp.players.find(x => x.id === playerId);
@@ -2699,7 +2761,7 @@ function renderSync() {
       if (r) { r.points -= m.refPts; r.refs = Math.max(0, r.refs - 1); }
       sortAtpPlayers(a); saveState(); render();
     }
-    function resetAtpPoints() { const a = getActiveAtp(); if (a && confirm('Remettre tous les joueurs à 50 pts ?')) { a.players.forEach(p => { p.points = 50; p.wins = 0; p.losses = 0; p.refs = 0; }); a.matches = []; saveState(); render(); } }
+    function resetAtpPoints() { if (state.atpScoresLocked) return alert('🔒 Les points sont verrouillés.'); const a = getActiveAtp(); if (a && confirm('Remettre tous les joueurs à 50 pts ?')) { a.players.forEach(p => { p.points = 50; p.wins = 0; p.losses = 0; p.refs = 0; }); a.matches = []; saveState(); render(); } }
 
     // Multi-Chrono
     const formatMs = (ms) => { const t = Math.max(0, Math.floor(ms)), m = Math.floor(t / 60000), s = Math.floor((t % 60000) / 1000), c = Math.floor((t % 1000) / 10); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
@@ -2908,13 +2970,14 @@ function renderSync() {
         if (this.ghost) { this.ghost.remove(); this.ghost = null; }
       },
       touchStart(e, fromIdx, label) {
-        if (['BUTTON', 'SELECT', 'INPUT'].includes(e.target.tagName)) return;
+        e.stopPropagation();
         const t = e.touches[0];
+        const listEl = document.querySelector('[data-scroll-id="atp-setup-list"]');
         let active = false, targetIdx = null, lastRow = null;
         const move = (ev) => {
           const tc = ev.touches[0];
           if (!active) {
-            if (Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY) < 8) return;
+            if (Math.hypot(tc.clientX - t.clientX, tc.clientY - t.clientY) < 6) return;
             active = true;
             this.ghost = document.createElement('div');
             this.ghost.className = 'fixed z-50 px-3 py-1.5 rounded-xl bg-purple-700 text-white font-black text-xs shadow-xl pointer-events-none';
@@ -2924,6 +2987,11 @@ function renderSync() {
           ev.preventDefault();
           this.ghost.style.left = (tc.clientX + 12) + 'px';
           this.ghost.style.top = (tc.clientY - 14) + 'px';
+          if (listEl) {
+            const rect = listEl.getBoundingClientRect();
+            if (tc.clientY < rect.top + 45) listEl.scrollTop -= 14;
+            else if (tc.clientY > rect.bottom - 45) listEl.scrollTop += 14;
+          }
           const row = document.elementFromPoint(tc.clientX, tc.clientY)?.closest('[data-atp-idx]');
           if (lastRow && lastRow !== row) lastRow.classList.remove('atp-row-drag-over');
           if (row) {
@@ -2937,12 +3005,14 @@ function renderSync() {
         const end = () => {
           document.removeEventListener('touchmove', move);
           document.removeEventListener('touchend', end);
+          document.removeEventListener('touchcancel', end);
           const didDrop = active && targetIdx !== null && targetIdx !== fromIdx && ui.atpSetupModal?.items && reorderArrayItem(ui.atpSetupModal.items, fromIdx, targetIdx);
           this.clear();
           if (didDrop) render();
         };
         document.addEventListener('touchmove', move, { passive: false });
         document.addEventListener('touchend', end);
+        document.addEventListener('touchcancel', end);
       }
     };
 
@@ -3519,6 +3589,367 @@ function renderSync() {
     window.addEventListener('beforeunload', () => {
       syncManager.disconnect(false);
     });
+	
+	// =========================================================================
+    // 8B. APPLICATION TABLE DE MARQUE (STYLE SCOREKEEPERS)
+    // =========================================================================
+    function defaultScoreboard() {
+      return {
+        phase: 'setup', // 'setup' (paramétrage), 'playing' (match en cours), 'period_end' (fin de période)
+        periodMinutes: 5,
+        periodSeconds: 0,
+        totalPeriods: 2,
+        currentPeriod: 1,
+        redName: 'DOMICILE',
+        blueName: 'EXTÉRIEUR',
+        redScore: 0,
+        blueScore: 0,
+        remainingMs: 300000,
+        running: false,
+        endsAt: null
+      };
+    }
+
+    function getScoreboardRemainingMs(sb) {
+      if (!sb) return 0;
+      if (sb.running && sb.endsAt) {
+        return Math.max(0, sb.endsAt - Date.now());
+      }
+      return Math.max(0, Number(sb.remainingMs) || 0);
+    }
+
+    function formatScoreboardClock(ms) {
+      const totalSec = Math.ceil(Math.max(0, ms) / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function setScoreboardPeriodsCount(n) {
+      state.scoreboard.totalPeriods = Math.min(4, Math.max(1, Number(n) || 1));
+      saveState();
+      render();
+    }
+
+    function setScoreboardPresetTime(mins, secs = 0) {
+      state.scoreboard.periodMinutes = Math.max(0, Number(mins) || 0);
+      state.scoreboard.periodSeconds = Math.min(59, Math.max(0, Number(secs) || 0));
+      saveState();
+      render();
+    }
+
+    function startScoreboardMatch(keepCurrentSettings = true) {
+      const sb = state.scoreboard;
+      if (!keepCurrentSettings) {
+        const m = Math.max(0, Number($('sb-input-min')?.value) || 0);
+        const s = Math.min(59, Math.max(0, Number($('sb-input-sec')?.value) || 0));
+        if (m === 0 && s === 0) {
+          alert('Indique une durée de période supérieure à 0 seconde.');
+          return;
+        }
+        sb.periodMinutes = m;
+        sb.periodSeconds = s;
+        const rName = ($('sb-input-red')?.value || '').trim();
+        const bName = ($('sb-input-blue')?.value || '').trim();
+        sb.redName = rName || 'DOMICILE';
+        sb.blueName = bName || 'EXTÉRIEUR';
+      }
+      const durationMs = (sb.periodMinutes * 60 + sb.periodSeconds) * 1000;
+      sb.currentPeriod = 1;
+      sb.redScore = 0;
+      sb.blueScore = 0;
+      sb.remainingMs = durationMs;
+      sb.running = false;
+      sb.endsAt = null;
+      sb.phase = 'playing';
+      saveState();
+      render();
+    }
+
+    function toggleScoreboardClock() {
+      const sb = state.scoreboard;
+      if (sb.phase !== 'playing') return;
+      if (sb.running) {
+        sb.remainingMs = getScoreboardRemainingMs(sb);
+        sb.running = false;
+        sb.endsAt = null;
+      } else {
+        if (sb.remainingMs <= 0) {
+          sb.remainingMs = (sb.periodMinutes * 60 + sb.periodSeconds) * 1000;
+        }
+        sb.endsAt = Date.now() + sb.remainingMs;
+        sb.running = true;
+      }
+      saveState();
+      render();
+    }
+
+    function resetScoreboardCurrentPeriodClock() {
+      const sb = state.scoreboard;
+      sb.running = false;
+      sb.endsAt = null;
+      sb.remainingMs = (sb.periodMinutes * 60 + sb.periodSeconds) * 1000;
+      saveState();
+      render();
+    }
+
+    function finishScoreboardPeriod() {
+      const sb = state.scoreboard;
+      sb.running = false;
+      sb.endsAt = null;
+      sb.remainingMs = 0;
+      sb.phase = 'period_end';
+      playBeep(980, 0.55);
+      saveState();
+      render();
+    }
+
+    function nextScoreboardPeriod() {
+      const sb = state.scoreboard;
+      if (sb.currentPeriod < sb.totalPeriods) {
+        sb.currentPeriod += 1;
+        sb.remainingMs = (sb.periodMinutes * 60 + sb.periodSeconds) * 1000;
+        sb.running = false;
+        sb.endsAt = null;
+        sb.phase = 'playing';
+        saveState();
+        render();
+      }
+    }
+
+    function endScoreboardMatchToSetup() {
+      const sb = state.scoreboard;
+      sb.running = false;
+      sb.endsAt = null;
+      sb.phase = 'setup';
+      saveState();
+      render();
+    }
+
+    function adjustScoreboardPoints(team, delta) {
+      const sb = state.scoreboard;
+      if (team === 'red') {
+        sb.redScore = Math.max(0, (Number(sb.redScore) || 0) + delta);
+      } else {
+        sb.blueScore = Math.max(0, (Number(sb.blueScore) || 0) + delta);
+      }
+      saveState();
+      render();
+    }
+
+    setInterval(() => {
+      const sb = state.scoreboard;
+      if (!sb || sb.phase !== 'playing' || !sb.running) return;
+      const rem = getScoreboardRemainingMs(sb);
+      const clockEl = $('sb-live-clock');
+      if (clockEl) clockEl.textContent = formatScoreboardClock(rem);
+      if (rem <= 0) {
+        finishScoreboardPeriod();
+      }
+    }, 100);
+
+    function renderTableDeMarque() {
+      const sb = state.scoreboard || defaultScoreboard();
+
+      // 1. ÉCRAN DE PARAMÉTRAGE
+      if (sb.phase === 'setup') {
+        return `
+          <main class="p-3 sm:p-5 max-w-2xl mx-auto space-y-4">
+            <div class="bg-slate-900 text-white rounded-3xl p-5 shadow-lg space-y-5 border border-slate-700">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                  <h2 class="font-black text-lg sm:text-xl tracking-tight">📟 Paramétrage Table de Marque</h2>
+                  <p class="text-xs text-slate-400">Configure la durée et le nombre de périodes avant de démarrer</p>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">1. Nombre de périodes (1 à 4)</label>
+                <div class="grid grid-cols-4 gap-2.5">
+                  ${[1, 2, 3, 4].map(n => `
+                    <button type="button" onclick="setScoreboardPeriodsCount(${n})" class="py-3.5 rounded-2xl font-black text-lg transition border-2 ${sb.totalPeriods === n ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md scale-[1.02]' : 'bg-slate-800 text-white border-slate-700 hover:bg-slate-700'}">
+                      ${n} ${n === 1 ? 'période' : 'périodes'}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-2.5">
+                <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">2. Temps de chaque période</label>
+                <div class="flex flex-wrap gap-1.5">
+                  ${[1, 2, 3, 5, 7, 10, 12, 15, 20].map(m => `
+                    <button type="button" onclick="setScoreboardPresetTime(${m}, 0)" class="px-3 py-1.5 rounded-xl text-xs font-black border ${sb.periodMinutes === m && sb.periodSeconds === 0 ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-800 text-slate-200 border-slate-700'}">
+                      ${m} min
+                    </button>
+                  `).join('')}
+                </div>
+                <div class="grid grid-cols-2 gap-3 bg-slate-800/80 p-3 rounded-2xl border border-slate-700">
+                  <div>
+                    <span class="text-[11px] font-bold text-slate-400 block mb-1">Minutes</span>
+                    <input type="number" id="sb-input-min" min="0" max="99" value="${sb.periodMinutes}" class="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-center font-mono font-black text-2xl text-white" />
+                  </div>
+                  <div>
+                    <span class="text-[11px] font-bold text-slate-400 block mb-1">Secondes</span>
+                    <input type="number" id="sb-input-sec" min="0" max="59" value="${sb.periodSeconds}" class="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-center font-mono font-black text-2xl text-white" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">3. Équipes</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div class="bg-red-600/20 border-2 border-red-500 rounded-2xl p-3">
+                    <span class="text-[10px] font-black uppercase text-red-300 block mb-1">Équipe Domicile (Rouge)</span>
+                    <input type="text" id="sb-input-red" value="${esc(sb.redName)}" class="w-full px-3 py-2 rounded-xl bg-red-950/70 border border-red-400/40 text-white font-black text-sm uppercase" />
+                  </div>
+                  <div class="bg-blue-600/20 border-2 border-blue-500 rounded-2xl p-3">
+                    <span class="text-[10px] font-black uppercase text-blue-300 block mb-1">Équipe Extérieur (Bleu)</span>
+                    <input type="text" id="sb-input-blue" value="${esc(sb.blueName)}" class="w-full px-3 py-2 rounded-xl bg-blue-950/70 border border-blue-400/40 text-white font-black text-sm uppercase" />
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" onclick="startScoreboardMatch(false)" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-black text-base sm:text-lg shadow-lg transition">
+                🚀 LANCER LE MATCH (${sb.totalPeriods} × ${String(sb.periodMinutes).padStart(2, '0')}:${String(sb.periodSeconds).padStart(2, '0')})
+              </button>
+            </div>
+          </main>`;
+      }
+
+      // Calcul du vainqueur / égalité pour l'affichage de fin de période
+      const isLastPeriod = sb.currentPeriod >= sb.totalPeriods;
+      let winnerBannerHTML = '';
+      if (sb.redScore > sb.blueScore) {
+        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-red-600 text-white font-black text-lg sm:text-2xl shadow-md">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.redName)} (ROUGE)</div>`;
+      } else if (sb.blueScore > sb.redScore) {
+        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-blue-600 text-white font-black text-lg sm:text-2xl shadow-md">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.blueName)} (BLEU)</div>`;
+      } else {
+        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-lg sm:text-2xl shadow-md">🤝 Égalité parfaite !</div>`;
+      }
+
+      const remMs = getScoreboardRemainingMs(sb);
+
+      // 2. ÉCRAN PRINCIPAL DE TABLE DE MARQUE (+ MODALE DE FIN DE PÉRIODE)
+      return `
+        <main class="p-2.5 sm:p-4 max-w-5xl mx-auto space-y-3">
+          <!-- Bandeau supérieur : Période + Chronomètre central -->
+          <div class="bg-slate-950 text-white rounded-3xl p-3 sm:p-4 shadow-xl border-2 border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="px-3.5 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wide">
+                Période ${sb.currentPeriod} / ${sb.totalPeriods}
+              </span>
+              <button type="button" onclick="endScoreboardMatchToSetup()" title="Retour au paramétrage" class="px-3 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs">
+                ⚙️ Réglages
+              </button>
+            </div>
+
+            <div id="sb-live-clock" onclick="toggleScoreboardClock()" class="font-mono font-black text-5xl sm:text-6xl tracking-wider px-6 py-2 rounded-2xl bg-black border-2 ${sb.running ? 'border-emerald-500 text-emerald-400' : 'border-slate-700 text-white'} cursor-pointer select-none">
+              ${formatScoreboardClock(remMs)}
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="toggleScoreboardClock()" class="px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm text-slate-950 shadow ${sb.running ? 'bg-amber-400 hover:bg-amber-300' : 'bg-emerald-400 hover:bg-emerald-300'}">
+                ${sb.running ? '⏸ Pause' : '▶ Démarrer'}
+              </button>
+              <button type="button" onclick="resetScoreboardCurrentPeriodClock()" title="Remettre le chrono de la période au départ" class="px-3 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs">
+                ↺
+              </button>
+              <button type="button" onclick="finishScoreboardPeriod()" title="Terminer la période maintenant" class="px-3 py-2.5 rounded-2xl bg-rose-600/90 hover:bg-rose-600 text-white font-extrabold text-xs">
+                Fin période
+              </button>
+            </div>
+          </div>
+
+          <!-- Tableau d'affichage des scores : ROUGE (Domicile) vs BLEU (Extérieur) -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+            <!-- ÉQUIPE DOMICILE ROUGE -->
+            <div class="rounded-3xl bg-gradient-to-b from-red-600 to-red-700 text-white shadow-xl border-4 border-red-400/50 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]">
+              <div onclick="adjustScoreboardPoints('red', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:bg-red-800/60 transition select-none">
+                <div class="px-3 py-1 rounded-full bg-black/25 text-xs sm:text-sm font-black uppercase tracking-widest mb-2">
+                  🏠 ${esc(sb.redName)} · ROUGE
+                </div>
+                <div class="font-mono font-black text-8xl sm:text-9xl leading-none drop-shadow-md my-2">
+                  ${sb.redScore}
+                </div>
+                <div class="text-xs font-bold text-red-100/90 mt-2 bg-white/10 px-3 py-1 rounded-full">
+                  👆 Toucher pour +1 point
+                </div>
+              </div>
+              <div class="bg-red-950/50 px-4 py-2.5 flex items-center justify-between border-t border-red-400/30">
+                <span class="text-[11px] font-bold text-red-200">Correction erreur :</span>
+                <button type="button" onclick="adjustScoreboardPoints('red', -1)" class="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-black text-base border border-white/20">
+                  ➖ 1
+                </button>
+              </div>
+            </div>
+
+            <!-- ÉQUIPE EXTÉRIEUR BLEU -->
+            <div class="rounded-3xl bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-xl border-4 border-blue-400/50 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]">
+              <div onclick="adjustScoreboardPoints('blue', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:bg-blue-800/60 transition select-none">
+                <div class="px-3 py-1 rounded-full bg-black/25 text-xs sm:text-sm font-black uppercase tracking-widest mb-2">
+                  🚌 ${esc(sb.blueName)} · BLEU
+                </div>
+                <div class="font-mono font-black text-8xl sm:text-9xl leading-none drop-shadow-md my-2">
+                  ${sb.blueScore}
+                </div>
+                <div class="text-xs font-bold text-blue-100/90 mt-2 bg-white/10 px-3 py-1 rounded-full">
+                  👆 Toucher pour +1 point
+                </div>
+              </div>
+              <div class="bg-blue-950/50 px-4 py-2.5 flex items-center justify-between border-t border-blue-400/30">
+                <span class="text-[11px] font-bold text-blue-200">Correction erreur :</span>
+                <button type="button" onclick="adjustScoreboardPoints('blue', -1)" class="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-black text-base border border-white/20">
+                  ➖ 1
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- AFFICHAGE DE FIN DE PÉRIODE / FIN DE MATCH -->
+          ${sb.phase === 'period_end' ? `
+            <div class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+              <div class="bg-white w-full max-w-lg rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-center animate-pop border-4 border-slate-200">
+                <div class="inline-block px-3 py-1 rounded-full bg-slate-900 text-white font-black text-xs uppercase tracking-wider">
+                  ⏱️ Fin de la période ${sb.currentPeriod} / ${sb.totalPeriods}
+                </div>
+
+                ${winnerBannerHTML}
+
+                <!-- Récapitulatif du score -->
+                <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200">
+                  <div class="text-[11px] font-extrabold uppercase text-slate-500 mb-2">Récapitulatif du score</div>
+                  <div class="grid grid-cols-3 items-center gap-2">
+                    <div class="p-3 rounded-xl bg-red-600 text-white">
+                      <div class="text-[10px] font-black uppercase truncate">${esc(sb.redName)}</div>
+                      <div class="font-mono font-black text-4xl mt-1">${sb.redScore}</div>
+                    </div>
+                    <div class="font-black text-slate-400 text-xl">VS</div>
+                    <div class="p-3 rounded-xl bg-blue-600 text-white">
+                      <div class="text-[10px] font-black uppercase truncate">${esc(sb.blueName)}</div>
+                      <div class="font-mono font-black text-4xl mt-1">${sb.blueScore}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Boutons d'action -->
+                <div class="space-y-2 pt-1">
+                  ${!isLastPeriod ? `
+                    <button type="button" onclick="nextScoreboardPeriod()" class="w-full py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-sm sm:text-base shadow">
+                      ▶️ Lancer la période suivante (${sb.currentPeriod + 1} / ${sb.totalPeriods})
+                    </button>
+                  ` : ''}
+                  <button type="button" onclick="startScoreboardMatch(true)" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm sm:text-base shadow">
+                    🔄 Nouveau match (mêmes critères)
+                  </button>
+                  <button type="button" onclick="endScoreboardMatchToSetup()" class="w-full py-3 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold text-xs sm:text-sm">
+                    🏁 Mettre fin au match (retour aux réglages)
+                  </button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </main>`;
+    }
 
     // =========================================================================
     // 9. DÉMARRAGE
