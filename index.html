@@ -185,11 +185,11 @@
 
     function makeEmptyClassShell(id, name) {
       const gcfgId = 'gcfg_' + uid();
+      const folders = DEFAULT_TRIMESTERS.map(t => makeTrimesterFolder(t.name, t.color));
       return {
         id, name, students: [],
-        folders: DEFAULT_TRIMESTERS.map(t => makeTrimesterFolder(t.name, t.color)),
-        groupConfigs: [{ id: gcfgId, name: 'Équipes par défaut', groups: [{ id: 'grp_1', name: 'Équipe 1', color: '#ef4444', text: '#ffffff' }, { id: 'grp_2', name: 'Équipe 2', color: '#3b82f6', text: '#ffffff' }], assignments: {}, referees: {} }],
-        activeGroupConfigId: gcfgId, dispensations: []
+        folders,
+        activeFolderId: folders[0].id,
       };
     }
 
@@ -246,7 +246,10 @@
           f.attendanceDates = Array.isArray(f.attendanceDates) ? f.attendanceDates : [];
           f.columns = Array.isArray(f.columns) ? f.columns : [];
         });
-        c.groupConfigs.forEach(gc => { gc.assignments = gc.assignments || {}; gc.referees = gc.referees || {}; gc.locked = Boolean(gc.locked); });
+        if (!c.activeFolderId || !c.folders.some(f => f.id === c.activeFolderId)) {
+          c.activeFolderId = c.folders[0]?.id || null;
+        }
+		c.groupConfigs.forEach(gc => { gc.assignments = gc.assignments || {}; gc.referees = gc.referees || {}; gc.locked = Boolean(gc.locked); });
         if (!Array.isArray(c.dispensations)) c.dispensations = [];
       });
       return s;
@@ -295,7 +298,14 @@
     // 4. HELPERS MÉTIER & ACCESSEURS
     // =========================================================================
     const getActiveClass = () => state.classes.find(c => c.id === state.activeClassId) || state.classes[0] || null;
-    const getActiveFolder = (cls) => (!cls?.folders?.length) ? null : (cls.folders.find(f => f.id === ui.activeFolderId) || cls.folders[0]);
+    const getActiveFolder = (cls) => (!cls?.folders?.length) ? null : (cls.folders.find(f => f.id === cls.activeFolderId) || cls.folders[0]);
+    function setActiveFolder(folderId, cls = getActiveClass()) {
+      if (!cls || !cls.folders?.some(f => f.id === folderId)) return;
+      cls.activeFolderId = folderId;
+      ui.activeFolderId = folderId;
+      saveState(true, true);
+      render();
+    }
     const getActiveGroupConfig = (cls) => (!cls?.groupConfigs?.length) ? null : (cls.groupConfigs.find(gc => gc.id === cls.activeGroupConfigId) || cls.groupConfigs[0]);
     const getStudentGroup = (cls, stId) => { const gc = getActiveGroupConfig(cls), gId = gc?.assignments?.[stId]; return gId ? gc.groups.find(g => g.id === gId) : null; };
     const isStudentGroupReferee = (cls, stId) => Boolean(getActiveGroupConfig(cls)?.referees?.[stId]);
@@ -701,7 +711,7 @@
         <main class="p-2 sm:p-3 w-full space-y-2">
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
             <div class="lg:col-span-5 bg-white rounded-xl p-2 shadow-sm border flex items-center gap-1.5">
-              <select onchange="state.activeClassId=this.value;ui.activeFolderId=null;saveState();render()" class="flex-1 min-w-[115px] bg-slate-100 font-extrabold text-xs sm:text-sm rounded-lg px-2.5 py-1.5 border">${state.classes.map(c => `<option value="${c.id}" ${c.id === cls.id ? 'selected' : ''}>${esc(c.name)} (${c.students.length} él.)</option>`).join('')}</select>
+              <select onchange="state.activeClassId=this.value;ui.activeFolderId=getActiveClass()?.activeFolderId||null;saveState(true,true);render()" class="flex-1 min-w-[115px] bg-slate-100 font-extrabold text-xs sm:text-sm rounded-lg px-2.5 py-1.5 border">${state.classes.map(c => `<option value="${c.id}" ${c.id === cls.id ? 'selected' : ''}>${esc(c.name)} (${c.students.length} él.)</option>`).join('')}</select>
               <label class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold cursor-pointer shrink-0">📥 Excel<input type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileUpload(event)" class="hidden" /></label>
               <button onclick="createClass()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0">+ Classe</button>
               <button onclick="renameClass()" title="Renommer la classe" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold shrink-0">✎</button>
@@ -710,7 +720,7 @@
             <div class="lg:col-span-4 flex items-center gap-1 overflow-x-auto no-scrollbar">
               ${cls.folders.map((f, fIdx) => `
                 <div class="shrink-0 flex items-center rounded-xl border ${folder?.id === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">
-                  <button onclick="ui.activeFolderId='${f.id}';render()" class="px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${f.color}"></span>${esc(f.name)}</button>
+                  <button onclick="setActiveFolder('${f.id}')" class="px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${f.color}"></span>${esc(f.name)}</button>
                   ${folder?.id === f.id ? `<div class="flex items-center gap-0.5 pr-1.5"><button onclick="if(moveArrayItem(getActiveClass().folders,${fIdx},-1)){saveState();render()}" ${fIdx === 0 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">◀</button><button onclick="if(moveArrayItem(getActiveClass().folders,${fIdx},1)){saveState();render()}" ${fIdx === cls.folders.length - 1 ? 'disabled' : ''} class="px-1 text-[10px] opacity-80 disabled:opacity-30">▶</button><button onclick="renameItem(getActiveFolder(getActiveClass()),'Nom du dossier :')" class="px-1 text-[10px]">✎</button>${cls.folders.length > 1 ? `<button onclick="deleteClassFolder('${f.id}')" class="px-1 text-[10px] text-rose-400 font-black">✕</button>` : ''}</div>` : ''}
                 </div>`).join('')}
               <button onclick="createClassFolder()" class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">+ Dossier</button>
@@ -2149,14 +2159,14 @@ function renderSync() {
     }
     function createClassFolder() {
       const c = getActiveClass(), n = prompt('Nom du dossier (ex: Cycle Basket, Natation...) :');
-      if (c && n?.trim()) { const f = makeTrimesterFolder(n.trim(), '#2563eb'); c.folders.push(f); ui.activeFolderId = f.id; saveState(); render(); }
+      if (c && n?.trim()) { const f = makeTrimesterFolder(n.trim(), '#2563eb'); c.folders.push(f); c.activeFolderId = f.id; ui.activeFolderId = f.id; saveState(); render(); }
     }
     function deleteClassFolder(fId) {
       const c = getActiveClass(); if (!c || c.folders.length <= 1) return;
       const f = c.folders.find(x => x.id === fId);
       if (!f || !confirm(`Supprimer le dossier "${f.name}" et toutes ses notes/appels ?`)) return;
       c.folders = c.folders.filter(x => x.id !== fId);
-      if (ui.activeFolderId === fId) ui.activeFolderId = c.folders[0].id;
+      if (c.activeFolderId === fId || ui.activeFolderId === fId) { c.activeFolderId = c.folders[0].id; ui.activeFolderId = c.activeFolderId; }
       saveState(); render();
     }
     function addGradeColumn() {
@@ -2204,7 +2214,7 @@ function renderSync() {
       }
 
       ui.copyColModal = null;
-      ui.activeFolderId = targetFolder.id;
+      cls.activeFolderId = targetFolder.id; ui.activeFolderId = targetFolder.id;
       saveState(); render();
     }
     function openAddCustomColModal() {
@@ -2526,7 +2536,7 @@ function renderSync() {
       if (!state.classes.length) return alert('Crée d’abord une classe dans Suivi de classe.');
       const cls = getActiveClass() || state.classes[0], folder = getActiveFolder(cls) || cls.folders[0];
       const col = importEvalIntoFolder(cls.id, folder.id, evId); if (!col) return;
-      state.activeClassId = cls.id; ui.activeFolderId = folder.id; ui.editingEvalId = null; ui.previewEvalId = null; ui.view = 'classe'; ui.clsTab = 'grades';
+      state.activeClassId = cls.id; cls.activeFolderId = folder.id; ui.activeFolderId = folder.id; saveState(true, true); ui.editingEvalId = null; ui.previewEvalId = null; ui.view = 'classe'; ui.clsTab = 'grades';
       if (openStudent) { const st = getSortedStudents(cls)[0]; if (st) ui.evalGraderModal = { colId: col.id, targetMode: 'student', studentId: st.id, groupId: getActiveGroupConfig(cls)?.groups[0]?.id || '' }; }
       render(true);
     }
@@ -3602,6 +3612,8 @@ function renderSync() {
         currentPeriod: 1,
         redName: 'DOMICILE',
         blueName: 'EXTÉRIEUR',
+		redColor: '#ef4444',
+        blueColor: '#3b82f6',
         redScore: 0,
         blueScore: 0,
         remainingMs: 300000,
@@ -3736,6 +3748,39 @@ function renderSync() {
       saveState();
       render();
     }
+	
+	function getScoreboardColor(hex, fallbackIndex = 0) {
+      return APP_CONFIG.jerseyColors.find(c => c.hex.toLowerCase() === String(hex || '').toLowerCase())
+        || APP_CONFIG.jerseyColors[fallbackIndex]
+        || APP_CONFIG.jerseyColors[0];
+    }
+
+    function setScoreboardTeamColor(team, hex) {
+      const sb = state.scoreboard;
+      if ($('sb-input-min')) sb.periodMinutes = Math.max(0, Number($('sb-input-min').value) || 0);
+      if ($('sb-input-sec')) sb.periodSeconds = Math.min(59, Math.max(0, Number($('sb-input-sec').value) || 0));
+      if ($('sb-input-red')) sb.redName = $('sb-input-red').value.trim() || 'DOMICILE';
+      if ($('sb-input-blue')) sb.blueName = $('sb-input-blue').value.trim() || 'EXTÉRIEUR';
+      const found = APP_CONFIG.jerseyColors.find(c => c.hex.toLowerCase() === String(hex || '').toLowerCase());
+      if (!found) return;
+      if (team === 'red') sb.redColor = found.hex;
+      else sb.blueColor = found.hex;
+      saveState();
+      render();
+    }
+
+    function renderScoreboardColorPicker(team, selectedHex, darkBg = false) {
+      return APP_CONFIG.jerseyColors.map(jc => {
+        const isSelected = String(selectedHex || '').toLowerCase() === jc.hex.toLowerCase();
+        const isNoBib = jc.name === 'Sans dossard';
+        const ringCls = isSelected
+          ? (darkBg ? 'ring-2 ring-white scale-110 opacity-100' : 'ring-2 ring-slate-900 scale-110 opacity-100')
+          : 'opacity-80 hover:opacity-100';
+        const normalBorder = (jc.hex === '#1e293b' && darkBg) ? '#94a3b8' : (jc.border || jc.hex);
+        const borderColor = isSelected ? (darkBg ? '#ffffff' : '#0f172a') : normalBorder;
+        return `<button type="button" onclick="event.stopPropagation();setScoreboardTeamColor('${team}','${jc.hex}')" title="${esc(jc.name)}" aria-label="${esc(jc.name)}" class="h-6 ${isNoBib ? 'px-2 text-[10px] font-extrabold' : 'w-6'} rounded-full border transition ${ringCls}" style="background:${jc.hex};color:${jc.text};border-color:${borderColor}">${isNoBib ? 'Sans dossard' : ''}</button>`;
+      }).join('');
+    }
 
     setInterval(() => {
       const sb = state.scoreboard;
@@ -3748,8 +3793,14 @@ function renderSync() {
       }
     }, 100);
 
-    function renderTableDeMarque() {
+  function renderTableDeMarque() {
       const sb = state.scoreboard || defaultScoreboard();
+      const redCol = getScoreboardColor(sb.redColor, 0);
+      const blueCol = getScoreboardColor(sb.blueColor, 1);
+      const redIsLight = redCol.text.toLowerCase() === '#0f172a';
+      const blueIsLight = blueCol.text.toLowerCase() === '#0f172a';
+      const redCardBorder = redCol.border || (redIsLight ? 'rgba(15,23,42,0.25)' : 'rgba(255,255,255,0.35)');
+      const blueCardBorder = blueCol.border || (blueIsLight ? 'rgba(15,23,42,0.25)' : 'rgba(255,255,255,0.35)');
 
       // 1. ÉCRAN DE PARAMÉTRAGE
       if (sb.phase === 'setup') {
@@ -3759,7 +3810,7 @@ function renderSync() {
               <div class="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
                   <h2 class="font-black text-lg sm:text-xl tracking-tight">📟 Paramétrage Table de Marque</h2>
-                  <p class="text-xs text-slate-400">Configure la durée et le nombre de périodes avant de démarrer</p>
+                  <p class="text-xs text-slate-400">Configure la durée, les couleurs et le nombre de périodes avant de démarrer</p>
                 </div>
               </div>
 
@@ -3796,15 +3847,27 @@ function renderSync() {
               </div>
 
               <div class="space-y-2">
-                <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">3. Équipes</label>
+                <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">3. Équipes & couleurs de chasubles</label>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div class="bg-red-600/20 border-2 border-red-500 rounded-2xl p-3">
-                    <span class="text-[10px] font-black uppercase text-red-300 block mb-1">Équipe Domicile (Rouge)</span>
-                    <input type="text" id="sb-input-red" value="${esc(sb.redName)}" class="w-full px-3 py-2 rounded-xl bg-red-950/70 border border-red-400/40 text-white font-black text-sm uppercase" />
+                  <div class="border-2 rounded-2xl p-3 space-y-2.5" style="background:${redCol.hex}26;border-color:${redCol.border || (redCol.hex === '#1e293b' ? '#64748b' : redCol.hex)}">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3.5 h-3.5 rounded-full border shrink-0" style="background:${redCol.hex};border-color:${redCol.border || '#ffffff'}"></span>
+                      <span class="text-[10px] font-black uppercase text-slate-200">Équipe Domicile (${esc(redCol.name)})</span>
+                    </div>
+                    <input type="text" id="sb-input-red" value="${esc(sb.redName)}" class="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-white/25 text-white font-black text-sm uppercase" />
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      ${renderScoreboardColorPicker('red', redCol.hex, true)}
+                    </div>
                   </div>
-                  <div class="bg-blue-600/20 border-2 border-blue-500 rounded-2xl p-3">
-                    <span class="text-[10px] font-black uppercase text-blue-300 block mb-1">Équipe Extérieur (Bleu)</span>
-                    <input type="text" id="sb-input-blue" value="${esc(sb.blueName)}" class="w-full px-3 py-2 rounded-xl bg-blue-950/70 border border-blue-400/40 text-white font-black text-sm uppercase" />
+                  <div class="border-2 rounded-2xl p-3 space-y-2.5" style="background:${blueCol.hex}26;border-color:${blueCol.border || (blueCol.hex === '#1e293b' ? '#64748b' : blueCol.hex)}">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3.5 h-3.5 rounded-full border shrink-0" style="background:${blueCol.hex};border-color:${blueCol.border || '#ffffff'}"></span>
+                      <span class="text-[10px] font-black uppercase text-slate-200">Équipe Extérieur (${esc(blueCol.name)})</span>
+                    </div>
+                    <input type="text" id="sb-input-blue" value="${esc(sb.blueName)}" class="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-white/25 text-white font-black text-sm uppercase" />
+                    <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      ${renderScoreboardColorPicker('blue', blueCol.hex, true)}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3820,9 +3883,9 @@ function renderSync() {
       const isLastPeriod = sb.currentPeriod >= sb.totalPeriods;
       let winnerBannerHTML = '';
       if (sb.redScore > sb.blueScore) {
-        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-red-600 text-white font-black text-lg sm:text-2xl shadow-md">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.redName)} (ROUGE)</div>`;
+        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl font-black text-lg sm:text-2xl shadow-md border-2" style="background:${redCol.hex};color:${redCol.text};border-color:${redCardBorder}">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.redName)} (${esc(redCol.name.toUpperCase())})</div>`;
       } else if (sb.blueScore > sb.redScore) {
-        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-blue-600 text-white font-black text-lg sm:text-2xl shadow-md">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.blueName)} (BLEU)</div>`;
+        winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl font-black text-lg sm:text-2xl shadow-md border-2" style="background:${blueCol.hex};color:${blueCol.text};border-color:${blueCardBorder}">🏆 Vainqueur ${isLastPeriod ? 'du match' : 'de la période'} : ${esc(sb.blueName)} (${esc(blueCol.name.toUpperCase())})</div>`;
       } else {
         winnerBannerHTML = `<div class="px-4 py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-lg sm:text-2xl shadow-md">🤝 Égalité parfaite !</div>`;
       }
@@ -3860,47 +3923,59 @@ function renderSync() {
             </div>
           </div>
 
-          <!-- Tableau d'affichage des scores : ROUGE (Domicile) vs BLEU (Extérieur) -->
+          <!-- Tableau d'affichage des scores : ÉQUIPE DOMICILE vs ÉQUIPE EXTÉRIEUR -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-            <!-- ÉQUIPE DOMICILE ROUGE -->
-            <div class="rounded-3xl bg-gradient-to-b from-red-600 to-red-700 text-white shadow-xl border-4 border-red-400/50 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]">
-              <div onclick="adjustScoreboardPoints('red', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:bg-red-800/60 transition select-none">
-                <div class="px-3 py-1 rounded-full bg-black/25 text-xs sm:text-sm font-black uppercase tracking-widest mb-2">
-                  🏠 ${esc(sb.redName)} · ROUGE
+            <!-- ÉQUIPE DOMICILE -->
+            <div class="rounded-3xl shadow-xl border-4 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]" style="background:${redCol.hex};color:${redCol.text};border-color:${redCardBorder}">
+              <div onclick="adjustScoreboardPoints('red', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:opacity-80 transition select-none">
+                <div class="px-3 py-1 rounded-full text-xs sm:text-sm font-black uppercase tracking-widest mb-2" style="background:${redIsLight ? 'rgba(15,23,42,0.12)' : 'rgba(0,0,0,0.25)'}">
+                  🏠 ${esc(sb.redName)} · ${esc(redCol.name.toUpperCase())}
                 </div>
-                <div class="font-mono font-black text-8xl sm:text-9xl leading-none drop-shadow-md my-2">
+                <div class="font-mono font-black text-8xl sm:text-9xl leading-none ${redIsLight ? '' : 'drop-shadow-md'} my-2">
                   ${sb.redScore}
                 </div>
-                <div class="text-xs font-bold text-red-100/90 mt-2 bg-white/10 px-3 py-1 rounded-full">
+                <div class="text-xs font-bold mt-2 px-3 py-1 rounded-full" style="background:${redIsLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.14)'}">
                   👆 Toucher pour +1 point
                 </div>
               </div>
-              <div class="bg-red-950/50 px-4 py-2.5 flex items-center justify-between border-t border-red-400/30">
-                <span class="text-[11px] font-bold text-red-200">Correction erreur :</span>
-                <button type="button" onclick="adjustScoreboardPoints('red', -1)" class="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-black text-base border border-white/20">
-                  ➖ 1
-                </button>
+              <div class="px-4 py-2.5 space-y-2 border-t" style="background:${redIsLight ? 'rgba(15,23,42,0.08)' : 'rgba(0,0,0,0.28)'};border-color:${redIsLight ? 'rgba(15,23,42,0.15)' : 'rgba(255,255,255,0.22)'}">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-bold opacity-85 mr-1">Couleur :</span>
+                  ${renderScoreboardColorPicker('red', redCol.hex, !redIsLight)}
+                </div>
+                <div class="flex items-center justify-between pt-1 border-t" style="border-color:${redIsLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.14)'}">
+                  <span class="text-[11px] font-bold opacity-85">Correction erreur :</span>
+                  <button type="button" onclick="adjustScoreboardPoints('red', -1)" class="px-5 py-2 rounded-xl active:scale-95 font-black text-base border" style="background:${redIsLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.16)'};border-color:${redIsLight ? 'rgba(15,23,42,0.25)' : 'rgba(255,255,255,0.28)'}">
+                    ➖ 1
+                  </button>
+                </div>
               </div>
             </div>
 
-            <!-- ÉQUIPE EXTÉRIEUR BLEU -->
-            <div class="rounded-3xl bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-xl border-4 border-blue-400/50 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]">
-              <div onclick="adjustScoreboardPoints('blue', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:bg-blue-800/60 transition select-none">
-                <div class="px-3 py-1 rounded-full bg-black/25 text-xs sm:text-sm font-black uppercase tracking-widest mb-2">
-                  🚌 ${esc(sb.blueName)} · BLEU
+            <!-- ÉQUIPE EXTÉRIEUR -->
+            <div class="rounded-3xl shadow-xl border-4 overflow-hidden flex flex-col justify-between min-h-[270px] sm:min-h-[340px]" style="background:${blueCol.hex};color:${blueCol.text};border-color:${blueCardBorder}">
+              <div onclick="adjustScoreboardPoints('blue', 1)" class="flex-1 p-5 flex flex-col items-center justify-center cursor-pointer active:opacity-80 transition select-none">
+                <div class="px-3 py-1 rounded-full text-xs sm:text-sm font-black uppercase tracking-widest mb-2" style="background:${blueIsLight ? 'rgba(15,23,42,0.12)' : 'rgba(0,0,0,0.25)'}">
+                  🚌 ${esc(sb.blueName)} · ${esc(blueCol.name.toUpperCase())}
                 </div>
-                <div class="font-mono font-black text-8xl sm:text-9xl leading-none drop-shadow-md my-2">
+                <div class="font-mono font-black text-8xl sm:text-9xl leading-none ${blueIsLight ? '' : 'drop-shadow-md'} my-2">
                   ${sb.blueScore}
                 </div>
-                <div class="text-xs font-bold text-blue-100/90 mt-2 bg-white/10 px-3 py-1 rounded-full">
+                <div class="text-xs font-bold mt-2 px-3 py-1 rounded-full" style="background:${blueIsLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.14)'}">
                   👆 Toucher pour +1 point
                 </div>
               </div>
-              <div class="bg-blue-950/50 px-4 py-2.5 flex items-center justify-between border-t border-blue-400/30">
-                <span class="text-[11px] font-bold text-blue-200">Correction erreur :</span>
-                <button type="button" onclick="adjustScoreboardPoints('blue', -1)" class="px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white font-black text-base border border-white/20">
-                  ➖ 1
-                </button>
+              <div class="px-4 py-2.5 space-y-2 border-t" style="background:${blueIsLight ? 'rgba(15,23,42,0.08)' : 'rgba(0,0,0,0.28)'};border-color:${blueIsLight ? 'rgba(15,23,42,0.15)' : 'rgba(255,255,255,0.22)'}">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[11px] font-bold opacity-85 mr-1">Couleur :</span>
+                  ${renderScoreboardColorPicker('blue', blueCol.hex, !blueIsLight)}
+                </div>
+                <div class="flex items-center justify-between pt-1 border-t" style="border-color:${blueIsLight ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.14)'}">
+                  <span class="text-[11px] font-bold opacity-85">Correction erreur :</span>
+                  <button type="button" onclick="adjustScoreboardPoints('blue', -1)" class="px-5 py-2 rounded-xl active:scale-95 font-black text-base border" style="background:${blueIsLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.16)'};border-color:${blueIsLight ? 'rgba(15,23,42,0.25)' : 'rgba(255,255,255,0.28)'}">
+                    ➖ 1
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -3919,12 +3994,12 @@ function renderSync() {
                 <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200">
                   <div class="text-[11px] font-extrabold uppercase text-slate-500 mb-2">Récapitulatif du score</div>
                   <div class="grid grid-cols-3 items-center gap-2">
-                    <div class="p-3 rounded-xl bg-red-600 text-white">
+                    <div class="p-3 rounded-xl border-2" style="background:${redCol.hex};color:${redCol.text};border-color:${redCardBorder}">
                       <div class="text-[10px] font-black uppercase truncate">${esc(sb.redName)}</div>
                       <div class="font-mono font-black text-4xl mt-1">${sb.redScore}</div>
                     </div>
                     <div class="font-black text-slate-400 text-xl">VS</div>
-                    <div class="p-3 rounded-xl bg-blue-600 text-white">
+                    <div class="p-3 rounded-xl border-2" style="background:${blueCol.hex};color:${blueCol.text};border-color:${blueCardBorder}">
                       <div class="text-[10px] font-black uppercase truncate">${esc(sb.blueName)}</div>
                       <div class="font-mono font-black text-4xl mt-1">${sb.blueScore}</div>
                     </div>
